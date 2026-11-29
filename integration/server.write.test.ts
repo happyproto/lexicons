@@ -1,5 +1,5 @@
 /**
- * The customer write endpoints -- create, update, start, stop and delete --
+ * The customer write endpoints -- create, update, start, stop, delete and retry --
  * the instance.operation job that follows each one, and getJob, on a real
  * HappyView v3 against the fake provisioner.
  *
@@ -599,7 +599,7 @@ describe("a customer the provisioner treats as staff reaches only their own inst
     await provisioner.state({ staff: [s.accounts.customer.did] });
   });
 
-  for (const name of ["updateInstance", "startInstance", "stopInstance", "deleteInstance"]) {
+  for (const name of ["updateInstance", "startInstance", "stopInstance", "deleteInstance", "retryInstance"]) {
     test(`${name} on another owner's instance is NotFound, and nothing is changed`, async () => {
       const reply = await fails(server(name), "customer", "NotFound", {
         input: { id: SOMEONE_ELSES_ID, plan: "medium", idempotencyKey: crypto.randomUUID() },
@@ -654,7 +654,7 @@ describe("deleted instances", () => {
   });
 
   test("any other change to a deleted instance is NotFound, and nothing is sent", async () => {
-    for (const name of ["updateInstance", "startInstance", "stopInstance"]) {
+    for (const name of ["updateInstance", "startInstance", "stopInstance", "retryInstance"]) {
       await fails(server(name), "customer", "NotFound", {
         input: { id: DELETED_OWN_ID, plan: "medium", idempotencyKey: crypto.randomUUID() },
       });
@@ -664,7 +664,7 @@ describe("deleted instances", () => {
 });
 
 describe("the ownership check gets no reply", () => {
-  for (const name of ["updateInstance", "startInstance", "stopInstance", "deleteInstance"]) {
+  for (const name of ["updateInstance", "startInstance", "stopInstance", "deleteInstance", "retryInstance"]) {
     test(`${name} is Upstream, and nothing is changed`, async () => {
       await provisioner.drop("GET", `/v1/tenants/${RUNNING_ID}`);
       await fails(server(name), "customer", "Upstream", {
@@ -781,6 +781,155 @@ describe("upgradeInstance", () => {
       input: { id: RUNNING_ID, version: "3.0.0-alpha.3", idempotencyKey: crypto.randomUUID() },
     });
     expect(reply.body.message).toBe("that release is not newer than the one this instance runs");
+  });
+});
+
+describe("retryInstance", () => {
+  const FAILED_CREATE_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const FAILED_LIVE_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const STRANDED_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+  const FAILED_ELSEWHERE_ID = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+
+  /** A finished operation, as the provisioner keeps it. */
+  function finished(id: string, tenantId: string, kind: string, status: string) {
+    return {
+      id,
+      tenant_id: tenantId,
+      kind,
+      status,
+      params: {},
+      steps: [{ name: "pull_image", status: "ok", at: "2026-10-01T12:00:02Z" }],
+      error_code: status === "failed" ? "Internal" : null,
+      error_message: status === "failed" ? "the store refused the grant" : null,
+      requested_by: s.accounts.customer.did,
+      created_at: "2026-10-01T12:00:00Z",
+      started_at: "2026-10-01T12:00:01Z",
+      finished_at: "2026-10-01T12:01:00Z",
+    };
+  }
+
+  beforeEach(async () => {
+    const { customer } = s.accounts;
+    await provisioner.state({
+      tenants: [
+        tenant(RUNNING_ID, "alpha", customer.did),
+        tenant(FAILED_CREATE_ID, "giftlist", customer.did, {
+          routed: false,
+          observed_state: "failed",
+          owner_confirmed_at: null,
+        }),
+        tenant(FAILED_LIVE_ID, "wobbly", customer.did, { observed_state: "failed" }),
+        // A create whose cleanup never marked it failed.
+        tenant(STRANDED_ID, "stuck", customer.did, {
+          routed: false,
+          observed_state: "pending",
+          owner_confirmed_at: null,
+        }),
+        tenant(FAILED_ELSEWHERE_ID, "theirs", "did:plc:someoneelseentirely", {
+          routed: false,
+          observed_state: "failed",
+        }),
+      ],
+      operations: [
+        finished("aaaaaaaa-0000-4000-8000-000000000001", FAILED_CREATE_ID, "create", "failed"),
+        finished("bbbbbbbb-0000-4000-8000-000000000001", FAILED_LIVE_ID, "update", "failed"),
+        finished("cccccccc-0000-4000-8000-000000000001", STRANDED_ID, "create", "failed"),
+        finished("dddddddd-0000-4000-8000-000000000001", FAILED_ELSEWHERE_ID, "create", "failed"),
+      ],
+    });
+  });
+
+  const cases: [string, string, string, string][] = [
+    ["a failed create runs its create again", FAILED_CREATE_ID, "create", "provisioning"],
+    ["a failed live instance re-applies", FAILED_LIVE_ID, "update", "running"],
+    ["a create stranded in pending runs its create again", STRANDED_ID, "create", "provisioning"],
+  ];
+  for (const [title, id, kind, state] of cases) {
+    test(`${title}: POST /retry with the key, and its job followed`, async () => {
+      const running = { status: "running", step: "apply" };
+      await provisioner.progress([running, running, running, { status: "succeeded" }]);
+      const key = crypto.randomUUID();
+      const out = await ok(server("retryInstance"), "customer", { input: { id, idempotencyKey: key } });
+      started.push(["customer", out.jobId]);
+      expect(Object.keys(out)).toEqual(["jobId"]);
+
+      const [check, request, ...rest] = await sent();
+      expect(rest).toEqual([]);
+      expect({ method: check.method, path: check.path }).toEqual({ method: "GET", path: `/v1/tenants/${id}` });
+      expect({ method: request.method, path: request.path }).toEqual({ method: "POST", path: `/v1/tenants/${id}/retry` });
+      expect(request.headers["idempotency-key"]).toBe(key);
+      expect(request.headers["x-actor-did"]).toBe(s.accounts.customer.did);
+
+      // While it runs, the instance shows the retry's operation.
+      const { instance } = await ok(server("getInstance"), "customer", { params: { id } });
+      expect(instance.operation.kind).toBe(kind);
+      expect(instance.state).toBe(state);
+
+      expect((await untilDone(out.jobId)).at(-1).status).toBe("completed");
+    }, JOB_TIMEOUT);
+  }
+
+  test("an instance that has not failed is NotFailed, and no operation starts", async () => {
+    const reply = await fails(server("retryInstance"), "customer", "NotFailed", {
+      input: { id: RUNNING_ID, idempotencyKey: crypto.randomUUID() },
+    });
+    expect(reply.body.message).toBe("This instance hasn't failed, so there is nothing to retry.");
+    const { instance } = await ok(server("getInstance"), "customer", { params: { id: RUNNING_ID } });
+    expect(instance.operation).toBeUndefined();
+  });
+
+  test("a retry already running is OperationInProgress", async () => {
+    const running = { status: "running", step: "apply" };
+    await provisioner.progress([running, running, running, { status: "succeeded" }]);
+    const first = await ok(server("retryInstance"), "customer", {
+      input: { id: FAILED_LIVE_ID, idempotencyKey: crypto.randomUUID() },
+    });
+    started.push(["customer", first.jobId]);
+    await fails(server("retryInstance"), "customer", "OperationInProgress", {
+      input: { id: FAILED_LIVE_ID, idempotencyKey: crypto.randomUUID() },
+    });
+    await untilDone(first.jobId);
+  }, JOB_TIMEOUT);
+
+  test("the same key twice gets the first reply, and one operation", async () => {
+    const key = crypto.randomUUID();
+    const first = await ok(server("retryInstance"), "customer", { input: { id: FAILED_CREATE_ID, idempotencyKey: key } });
+    const second = await ok(server("retryInstance"), "customer", { input: { id: FAILED_CREATE_ID, idempotencyKey: key } });
+    started.push(["customer", first.jobId], ["customer", second.jobId]);
+    const retries = (await writes()).filter((r) => r.path === `/v1/tenants/${FAILED_CREATE_ID}/retry`);
+    expect(retries.map((r) => r.headers["idempotency-key"])).toEqual([key, key]);
+    await untilDone(second.jobId);
+  }, JOB_TIMEOUT);
+
+  test("bad input is InvalidRequest, and nothing is sent", async () => {
+    const key = crypto.randomUUID();
+    for (const input of [
+      { idempotencyKey: key },
+      { id: "../plans", idempotencyKey: key },
+      { id: FAILED_CREATE_ID },
+      { id: FAILED_CREATE_ID, idempotencyKey: "nope" },
+    ]) {
+      await fails(server("retryInstance"), "customer", "InvalidRequest", { input });
+    }
+    expect(await sent()).toEqual([]);
+  });
+
+  test("someone else's failed instance is NotFound, and nothing is changed", async () => {
+    await fails(server("retryInstance"), "customer", "NotFound", {
+      input: { id: FAILED_ELSEWHERE_ID, idempotencyKey: crypto.randomUUID() },
+    });
+    expect((await sent()).map((r) => `${r.method} ${r.path}`)).toEqual([`GET /v1/tenants/${FAILED_ELSEWHERE_ID}`]);
+  });
+
+  test("a provisioner failure with no customer meaning is Upstream", async () => {
+    await provisioner.script("POST", `/v1/tenants/${FAILED_CREATE_ID}/retry`, 500, {
+      error: "Internal",
+      message: "SECRET internal detail",
+    });
+    const reply = await fails(server("retryInstance"), "customer", "Upstream", {
+      input: { id: FAILED_CREATE_ID, idempotencyKey: crypto.randomUUID() },
+    });
+    expect(reply.body.message).not.toContain("SECRET");
   });
 });
 
@@ -932,6 +1081,7 @@ describe("refusals", () => {
     ["stopInstance", { id: RUNNING_ID }],
     ["deleteInstance", { id: RUNNING_ID }],
     ["upgradeInstance", { id: RUNNING_ID, version: "3.0.0-alpha.5" }],
+    ["retryInstance", { id: RUNNING_ID }],
   ];
   for (const [name, input] of inputs) {
     test(`${name} refuses non-customers before anything is sent`, async () => {

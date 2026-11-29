@@ -1255,6 +1255,28 @@ async function route(req: Request, url: URL, actor: string, body: Json): Promise
     return domainsRoute(req, parts, body, actor, staff);
   }
 
+  // tenants::retry: only a failed instance, or a create stranded in pending
+  // (nothing active, its last operation failed). A never-routed one runs its
+  // create again; a routed one re-applies as an update.
+  if (resource === "tenants" && id && req.method === "POST" && parts.length === 4 && parts[3] === "retry") {
+    const tenant = state.tenants.find((t) => t.id === id);
+    if (!tenant || !can(tenant.owner_did)) return error(404, "NotFound", "instance not found");
+    if (tenant.desired_state === "deleted") {
+      return error(409, "TenantDeleted", "this instance has been deleted");
+    }
+    const last = state.operations
+      .filter((o) => o.tenant_id === id)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+    const stranded = tenant.observed_state === "pending" && !activeOperation(id) && last?.status === "failed";
+    if (tenant.observed_state !== "failed" && !stranded) {
+      return error(409, "NotFailed", "only a failed instance can be retried");
+    }
+    if (activeOperation(id)) {
+      return error(409, "OperationInProgress", "an operation is already in progress for this instance");
+    }
+    return reply(202, { operation: enqueue(id, tenant.routed ? "update" : "create", { reason: "retry" }, actor) });
+  }
+
   if (resource === "tenants" && id) {
     const verb = parts[3];
     const known =
