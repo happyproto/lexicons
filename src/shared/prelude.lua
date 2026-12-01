@@ -919,8 +919,37 @@ function preferences.proven(ctx, ...)
   return out
 end
 
---- Move a proven `pendingEmail` to `email`. Answers the record as it now
---- stands (unchanged when there was nothing to promote), or nil and why.
+--- Ask the provisioner to tell `old` that `new` replaced it as the contact
+--- email, or, with `new` nil, that it was removed (HAP-528). It mails `old`
+--- only when that address was proven to be the caller's, and tells staff
+--- when an alert can't go. Tried three times, since nothing calls again once
+--- the change is written; the provisioner sends the same change once, so a
+--- retry never mails twice. A refusal (4xx) or a refused send isn't retried. Best-effort: the
+--- change stands either way. Logs a failure, never an address.
+function preferences.alert_change(ctx, old, new)
+  local status, body
+  for _ = 1, 3 do
+    status, body = provisioner(ctx, "POST", "/v1/account/contact-email/changed",
+      { old_email = old, new_email = new }, "contact-changed-" .. require("internal.tids").create())
+    -- Done, refused (4xx), or a send the provider refused: the provisioner
+    -- has already told staff about that one, and a retry would only tell
+    -- them again.
+    if status == 200 or (type(status) == "number" and status >= 400 and status < 500)
+      or (type(body) == "table" and body.error == "EmailFailed") then
+      break
+    end
+  end
+  if status ~= 200 then
+    log.error("the old contact email was not told about the change", {
+      status = status,
+      error = type(body) == "table" and body.error or nil,
+    })
+  end
+end
+
+--- Move a proven `pendingEmail` to `email`, and alert the address it
+--- replaces. Answers the record as it now stands (unchanged when there was
+--- nothing to promote), or nil and why.
 function preferences.promote(ctx, uri, record)
   if type(record) ~= "table" or type(record.pendingEmail) ~= "string" then return record end
   local proofs, refused = preferences.proven(ctx, record.pendingEmail)
@@ -929,6 +958,9 @@ function preferences.promote(ctx, uri, record)
   local promoted = { email = record.pendingEmail, source = "owner" }
   local written, why = preferences.write(uri, preferences.CONTACT, promoted)
   if not written then return nil, why end
+  if preferences.is_email(record.email) and not preferences.same_email(record.email, promoted.email) then
+    preferences.alert_change(ctx, record.email, promoted.email)
+  end
   return promoted
 end
 

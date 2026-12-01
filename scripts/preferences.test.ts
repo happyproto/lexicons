@@ -57,6 +57,8 @@ __links = {}
 __fail = {}
 __pds = nil
 __unsubscribed = false
+__changed = {}
+__changed_failures = 0
 __reply_n = 0
 
 local function respond(status, body)
@@ -106,6 +108,17 @@ __reply = function(method, url, opts)
   elseif method == "post" and path == "/v1/account/contact-email/confirm" then
     __proofs[__links[#__links]:lower()] = true
     return respond(200, { confirmed = true })
+  elseif method == "post" and path == "/v1/account/contact-email/changed" then
+    if __changed_failures > 0 then
+      __changed_failures = __changed_failures - 1
+      return respond(503, { error = "Unavailable", message = "stubbed" })
+    end
+    __changed[#__changed + 1] = {
+      old = opts.body:match('"old_email":"([^"]+)"'),
+      new = opts.body:match('"new_email":"([^"]+)"'),
+      key = opts.headers["Idempotency-Key"],
+    }
+    return respond(200, { alerted = true, outcome = "sent" })
   elseif method == "delete" and path == "/v1/account/email-proofs" then
     __proofs = {}
     return respond(200, { removed = true })
@@ -154,7 +167,7 @@ const CTX = (env = `HAPPYPROTO_APP = "${APP}"`) =>
   `{ caller_did = "did:plc:alice", env = { HAPPYPROTO_DID = "did:plc:hp", PROVISIONER_URL = "http://provisioner", PROVISIONER_TOKEN = "t", ${env} } }`;
 const KEY = "11111111-2222-3333-4444-555555555555";
 
-type Run = { out: any; calls: any[]; log: any[]; records: any; account: any; links: string[] };
+type Run = { out: any; calls: any[]; log: any[]; records: any; account: any; links: string[]; changed: any[] };
 const list = (x: unknown) => (Array.isArray(x) ? x : x && typeof x === "object" && Object.keys(x).length === 0 ? [] : x);
 
 function run(script: string, input: string, { setup = "", ctx = CTX() } = {}): Run {
@@ -171,7 +184,7 @@ function run(script: string, input: string, { setup = "", ctx = CTX() } = {}): R
     SCRIPTS[script],
     setup,
     `local __out = handle(${input}, ${ctx})`,
-    "io.write(__encode({ out = __out, calls = __calls, log = __log, records = __records, account = __account, links = __links }))",
+    "io.write(__encode({ out = __out, calls = __calls, log = __log, records = __records, account = __account, links = __links, changed = __changed }))",
   ].join("\n\n");
   const result = Bun.spawnSync([lua!, "-"], { stdin: new TextEncoder().encode(source) });
   if (result.exitCode !== 0) {
@@ -185,6 +198,7 @@ function run(script: string, input: string, { setup = "", ctx = CTX() } = {}): R
     records: list(parsed.records),
     account: list(parsed.account),
     links: list(parsed.links) as string[],
+    changed: list(parsed.changed) as any[],
   };
 }
 
@@ -392,6 +406,157 @@ describe("confirmContactEmail", () => {
       setup: `__fail["post /v1/account/contact-email/confirm"] = { 400, "ExpiredLink" }`,
     });
     expect(out.error).toBe("ExpiredLink");
+  });
+  it("asks the provisioner to alert the address the change replaced", () => {
+    const { out, changed } = run("confirmContactEmail", `{ token = "tok", idempotencyKey = "${KEY}" }`, {
+      setup: [recorded, contact(`{ email = "old@example.com", pendingEmail = "new@example.com" }`), `__links = { "new@example.com" }`].join("\n"),
+    });
+    expect(out).toEqual({ confirmed: true });
+    expect(changed.map((c) => [c.old, c.new])).toEqual([["old@example.com", "new@example.com"]]);
+    // The key the provisioner stores names no address.
+    expect(changed[0].key).toStartWith("contact-changed-");
+    expect(changed[0].key).not.toContain("@");
+  });
+
+  it("alerts nobody when there was no address before, or it was the same one", () => {
+    for (const existing of [`{ pendingEmail = "new@example.com" }`, `{ email = "New@Example.com", pendingEmail = "new@example.com" }`]) {
+      const { out, changed } = run("confirmContactEmail", `{ token = "tok", idempotencyKey = "${KEY}" }`, {
+        setup: [recorded, contact(existing), `__links = { "new@example.com" }`].join("\n"),
+      });
+      expect(out).toEqual({ confirmed: true });
+      expect(changed).toEqual([]);
+    }
+  });
+
+  it("keeps the change when the alert can't go, and logs no address", () => {
+    const { out, records, log } = run("confirmContactEmail", `{ token = "tok", idempotencyKey = "${KEY}" }`, {
+      setup: [
+        recorded,
+        contact(`{ email = "old@example.com", pendingEmail = "new@example.com" }`),
+        `__links = { "new@example.com" }`,
+        `__fail["post /v1/account/contact-email/changed"] = { 502, "EmailFailed" }`,
+      ].join("\n"),
+    });
+    expect(out).toEqual({ confirmed: true });
+    expect(records["at.happyproto.preferences.contact"].email).toBe("new@example.com");
+    expect(JSON.stringify(log)).toContain("EmailFailed");
+    expect(JSON.stringify(log)).not.toContain("@example.com");
+  });
+
+  it("tries the alert again when the provisioner can't be reached", () => {
+    const { changed, log } = run("confirmContactEmail", `{ token = "tok", idempotencyKey = "${KEY}" }`, {
+      setup: [recorded, contact(`{ email = "old@example.com", pendingEmail = "new@example.com" }`), `__links = { "new@example.com" }`, `__changed_failures = 2`].join("\n"),
+    });
+    expect(changed.map((c) => [c.old, c.new])).toEqual([["old@example.com", "new@example.com"]]);
+    expect(JSON.stringify(log)).not.toContain("not told");
+  });
+
+  it("doesn't retry a refusal", () => {
+    const { changed, log } = run("confirmContactEmail", `{ token = "tok", idempotencyKey = "${KEY}" }`, {
+      setup: [
+        recorded,
+        contact(`{ email = "old@example.com", pendingEmail = "new@example.com" }`),
+        `__links = { "new@example.com" }`,
+        // One refusal, then it would succeed: a retry would show up as a call.
+        `__changed_failures = 0`,
+        `__fail["post /v1/account/contact-email/changed"] = { 400, "NotProven" }`,
+        `local real = __reply
+         local seen = 0
+         __reply = function(m, u, o)
+           if u:find("/changed", 1, true) then
+             seen = seen + 1
+             if seen > 1 then __fail["post /v1/account/contact-email/changed"] = nil end
+           end
+           return real(m, u, o)
+         end`,
+      ].join("\n"),
+    });
+    expect(JSON.stringify(log)).toContain("NotProven");
+    expect(changed).toEqual([]);
+  });
+
+  it("a sign-in that promotes a change alerts the old address too", () => {
+    const { changed } = run("syncAccount", SYNC, {
+      setup: [recorded, contact(`{ email = "old@example.com", pendingEmail = "new@example.com", source = "owner" }`), proven("new@example.com")].join("\n"),
+    });
+    expect(changed.map((c) => [c.old, c.new])).toEqual([["old@example.com", "new@example.com"]]);
+  });
+});
+
+describe("removeContactEmail and the alert", () => {
+  it("tells a removed address, before its proofs go", () => {
+    const { changed } = run("removeContactEmail", `{ idempotencyKey = "${KEY}" }`, {
+      setup: [recorded, contact(`{ email = "old@example.com", source = "owner" }`), proven("old@example.com")].join("\n"),
+    });
+    expect(changed.map((c) => [c.old, c.new ?? null])).toEqual([["old@example.com", null]]);
+  });
+
+  it("alerts before the proofs go", () => {
+    const { log } = run("removeContactEmail", `{ idempotencyKey = "${KEY}" }`, {
+      setup: [
+        recorded,
+        contact(`{ email = "old@example.com", source = "owner" }`),
+        `local real = __reply
+         __reply = function(m, u, o)
+           log.info("call", { method = m, path = u:gsub("^http://provisioner", "") })
+           return real(m, u, o)
+         end`,
+      ].join("\n"),
+    });
+    const paths = log.filter((l) => l.message === "call" || l.msg === "call" || JSON.stringify(l).includes('"call"'))
+      .map((l) => JSON.stringify(l))
+      .filter((l) => l.includes("/changed") || l.includes("/email-proofs"));
+    expect(paths.length).toBe(2);
+    expect(paths[0]).toContain("/changed");
+    expect(paths[1]).toContain("/email-proofs");
+  });
+
+  it("removes nothing when the record can't be read", () => {
+    const { out, changed } = run("removeContactEmail", `{ idempotencyKey = "${KEY}" }`, {
+      setup: [
+        recorded,
+        `local real_get = package.preload["happyview.spaces"]
+         package.preload["happyview.spaces"] = function()
+           local m = real_get()
+           local get = m.get
+           m.get = function(uri)
+             local h = get(uri)
+             h.records = function() error("stubbed read failure") end
+             return h
+           end
+           return m
+         end
+         package.loaded["happyview.spaces"] = nil
+         spaces = require("happyview.spaces")`,
+      ].join("\n"),
+    });
+    expect(out.error).toBe("Upstream");
+    expect(changed).toEqual([]);
+  });
+
+  it("doesn't retry a send the provider refused", () => {
+    const { log } = run("confirmContactEmail", `{ token = "tok", idempotencyKey = "${KEY}" }`, {
+      setup: [
+        recorded,
+        contact(`{ email = "old@example.com", pendingEmail = "new@example.com" }`),
+        `__links = { "new@example.com" }`,
+        `__fail["post /v1/account/contact-email/changed"] = { 502, "EmailFailed" }`,
+        `local real = __reply
+         __seen_changed = 0
+         __reply = function(m, u, o)
+           if u:find("/changed", 1, true) then __seen_changed = __seen_changed + 1 end
+           return real(m, u, o)
+         end`,
+      ].join("\n") + `\nlocal __h = handle; function handle(i, c) local r = __h(i, c); log.info("seen", { n = __seen_changed }); return r end`,
+    });
+    expect(JSON.stringify(log)).toContain('"n":1');
+  });
+
+  it("tells nobody when there was no address", () => {
+    const { changed } = run("removeContactEmail", `{ idempotencyKey = "${KEY}" }`, {
+      setup: [recorded, contact(`{ source = "owner" }`)].join("\n"),
+    });
+    expect(changed).toEqual([]);
   });
 });
 
