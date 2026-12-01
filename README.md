@@ -55,10 +55,12 @@ Each source declares which prelude blocks it needs:
 | `urlencode` | `url_encode(s)`, for query values and path segments, DIDs included | — |
 | `clickhouse` | `query(ctx, sql, params)` | `json`, `failure`, `urlencode` |
 | `provisioner` | `provisioner(ctx, method, path, body?, key?)`, `provisioner_failure(status, body)`, `owned_tenant(ctx, id)` | `json`, `failure` |
+| `billing` | `billing.failure(status, body)`, `billing.public(b)`, `billing.url(ctx, v)`, `billing.time(v)`, `billing.text(v)`: one table, to stay under Lua's 200 locals | `json`, `failure`, `provisioner` |
 | `instance` | `public_instance(t, op)`, `admin_instance(t, op, host_name)`, `instance_state(t, op)`, `public_operation(op)` | `json` |
 | `jobs` | `follow_operation(op)`, which starts the `instance.operation` job as the caller | `failure` |
 | `preferences` | `preferences.*` for the caller's preferences space (`space`, `read`, `write`, `proven`, `promote`, `sync`, `is_email`, `same_email`); `contact_failure(status, body)`, which passes the contact-email routes' own codes (`CONTACT_ERRORS`) and hands everything else to `provisioner_failure` | `json`, `failure`, `provisioner`, `gate`, `access`, `validate`, `authority` |
 | `domains` | `domain_failure(status, body)`, which passes the domain routes' own codes (`DOMAIN_ERRORS`) and hands everything else to `provisioner_failure`; `public_domain(d)` | `json`, `failure`, `provisioner` |
+| `records` | `records.public(body)` and `records.account(body)` (one local, for Lua's 200-local limit), which map the provisioner's records-usage answers field by field and turn dollars into whole cents | `json` |
 | `metrics` | `metrics_params(input)`, which checks window, step and trigger and answers `{query, trigger}` with the trigger percent-encoded; `public_script_list(body)`, `public_script_series(body)` and `public_ingest(body)`, which turn HappyView's float milliseconds into whole microseconds and always carry every outcome; `metrics_failure(status, body)`, which passes the metrics routes' own codes (`METRICS_ERRORS`) and hands everything else to `provisioner_failure`; `script_metrics_failure`, which adds `ScriptNotRun` | `json`, `failure`, `provisioner`, `urlencode` |
 | `release` | the record grammar and validators (`artifact_problem`, `sidecar_problem`, …), what each indexer asks of a first arrival (`project_record_problem`, `manifest_record_problem`, `version_record_problem`, `channel_record_problem`, `status_record_problem`) and the state it writes (`index_version`, `index_channel`), `pds_list`, `prior_row`, `pds_get`, `copy_blob`, `fetch_changelog`, `lifecycle(statuses, project_statuses)` | `validate`, `json`, `urlencode` |
 | `registry` | what the gateway and the read API share: `resolve_actor`, `caller_write`, `project_view`, `version_view`, paging | `release`, `authority`, `validate`, `failure`, `json`, `urlencode` |
@@ -380,6 +382,7 @@ works.
 | `PROVISIONER_TOKEN` | the provisioner's bearer token |
 | `PROVISIONER_AUDIENCE` | the provisioner's name for caller assertions (its `MANAGEMENT_TICKET_ISSUER`); `getManagementTicket` answers `Upstream` without it |
 | `HAPPYPROTO_APP` | the managing app every preferences space defers to, `did:plc:mo7vq4jbioxwafy5zkcc3eux#happyproto_app`. Unset or not a service identifier, no preferences space is created (see [Preferences](#preferences)) |
+| `HAPPYPROTO_BILLING_URL_HOSTS` | optional: the hosts, comma-separated, a Checkout or Portal URL may be on. Unset: `checkout.stripe.com,billing.stripe.com,invoice.stripe.com` |
 | `HAPPYPROTO_SIGNUP` | `open` makes the customer gate admit any signed-in caller; anything else, or unset, keeps it to members of the customers space (see [Open signup](#open-signup)) |
 
 ClickHouse is reached over the shared Docker network by container name, which

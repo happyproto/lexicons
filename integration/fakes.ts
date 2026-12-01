@@ -57,6 +57,12 @@ export const provisioner = {
     encryptionKeys?: Record<string, any>;
     /** The previous terms and when they stop counting (TERMS_PREVIOUS_*). */
     termsPrevious?: { version: string; until: string } | null;
+    /** DID -> GET /v1/account's `billing`. */
+    billing?: Record<string, any>;
+    /** Whether every trial slot without a card is taken. */
+    trialPoolFull?: boolean;
+    /** DIDs that used a notice's one-click unsubscribe. */
+    maintenanceUnsubscribed?: string[];
   }) => post(`${PROVISIONER_URL}/__state`, state),
   /** The next `method path` request gets this reply, once. */
   script: (method: string, path: string, status: number, body: unknown) =>

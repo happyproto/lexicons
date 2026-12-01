@@ -14,7 +14,9 @@
  *
  * Control routes, all under /__:
  *   POST /__state    seed { tenants?, operations?, plans?, hosts?, staff?, instanceLimit?,
- *                    entitlementMode?, invites?, accountTerms?, termsPrevious? }. accountTerms maps a DID to
+ *                    entitlementMode?, invites?, accountTerms?, termsPrevious?,
+ *                    maintenanceUnsubscribed? }. maintenanceUnsubscribed lists
+ *                    the DIDs that used a notice's one-click unsubscribe. accountTerms maps a DID to
  *                    the terms version its account accepted at sign-in. termsPrevious is
  *                    {version, until} (TERMS_PREVIOUS_VERSION and TERMS_PREVIOUS_UNTIL): an
  *                    account on that version still counts as accepted before until, and is
@@ -101,6 +103,8 @@ function fresh() {
     contactEmail: true,
     /** DID -> the lowercase addresses proven to be its own. */
     emailProofs: {} as Record<string, string[]>,
+    /** DIDs that used a notice's one-click unsubscribe (HAP-463 phase 2). */
+    maintenanceUnsubscribed: [] as string[],
     /** Links sent: `{did, email, token, used}`, oldest first. */
     emailLinks: [] as Json[],
     /** DID -> the terms version its account last accepted at sign-in. */
@@ -113,6 +117,12 @@ function fresh() {
     signedUp: [] as string[],
     /** The previous terms and when they stop counting, during a change. */
     termsPrevious: null as { version: string; until: string } | null,
+    /** DID -> GET /v1/account's `billing`; absent while billing is off. */
+    billing: {} as Record<string, Json>,
+    /** Whether every trial slot without a card is taken. */
+    trialPoolFull: false,
+    /** Checkouts started: `{actor, plan, with_card, code, session_id}`, oldest first. */
+    checkouts: [] as Json[],
     entitlementMode: "invite" as "invite" | "staff",
     invites: [] as Json[],
     customDomains: false,
@@ -585,6 +595,7 @@ function accountBody(actor: string): Json {
     email_confirmed: recorded.email_confirmed ?? null,
     email_seen_at: recorded.email_seen_at ?? null,
     preferences_space: state.preferencesSpaces[actor] ?? null,
+    maintenance_unsubscribed: state.maintenanceUnsubscribed.includes(actor),
     contact_email: state.contactEmail,
     terms_version: TERMS_VERSION,
     terms_accepted: state.accountTerms[actor] === TERMS_VERSION || onPreviousTerms(actor),
@@ -601,6 +612,10 @@ function accountBody(actor: string): Json {
     ...(onPreviousTerms(actor)
       ? { terms_upcoming: { terms_version: TERMS_VERSION, effective_at: state.termsPrevious!.until } }
       : {}),
+    billing: state.billing[actor] ?? null,
+    trial: state.billing[actor] && !state.billing[actor].has_payment_method
+      ? { card_free: true, instance_limit: 1, resource_plan: "small", pool_full: state.trialPoolFull }
+      : null,
   };
 }
 
@@ -747,6 +762,56 @@ async function route(req: Request, url: URL, actor: string, body: Json): Promise
     return reply(200, { purging: true });
   }
 
+  // POST /v1/billing/checkout: start a Checkout for the actor's account.
+  if (req.method === "POST" && resource === "billing" && parts[2] === "checkout" && parts.length === 3) {
+    if (!state.plans.some((p) => p.id === body?.plan)) return error(400, "PlanNotOffered", "that plan isn't offered");
+    if (body?.code === "USED") return error(400, "CodeUsed", "that code has been used");
+    if (state.billing[actor]) return error(409, "AlreadySubscribed", "the account has a subscription");
+    const session_id = `cs_test_${state.checkouts.length + 1}`;
+    state.checkouts.push({ actor, plan: body.plan, with_card: body.with_card === true, code: body.code ?? null, session_id });
+    return reply(200, {
+      url: `https://checkout.stripe.com/c/pay/${session_id}`,
+      session_id,
+      expires_at: "2026-11-26T15:00:00Z",
+    });
+  }
+
+  // POST /v1/billing/checkout/confirm: the actor came back from a Checkout.
+  if (req.method === "POST" && resource === "billing" && parts[2] === "checkout" && parts[3] === "confirm") {
+    const started = state.checkouts.find((c) => c.session_id === body?.session_id && c.actor === actor);
+    if (!started) return error(400, "CheckoutNotComplete", "that checkout isn't complete");
+    state.billing[actor] = {
+      status: "trialing",
+      provider: "stripe_mp",
+      trial_ends_at: "2026-12-09T15:00:00Z",
+      billing_starts_at: null,
+      current_period_end: "2026-12-09T15:00:00Z",
+      cancel_at_period_end: false,
+      has_payment_method: started.with_card,
+      exempt: false,
+      hold: null,
+      discount_stage: null,
+      credit_code: { reserved: Boolean(started.code), applied: false },
+      plans_on_subscription: [{ plan: started.plan, quantity: 0 }],
+      customer_id: "cus_never_passed_on",
+    };
+    return reply(200, state.billing[actor]);
+  }
+
+  // POST /v1/billing/resume: retry a paused trial's resume.
+  if (req.method === "POST" && resource === "billing" && parts[2] === "resume" && parts.length === 3) {
+    const b = state.billing[actor];
+    if (!b) return error(409, "NoBillingAccount", "no billing account yet");
+    if (!b.has_payment_method) return error(409, "CardRequired", "add a card first");
+    return reply(200, b);
+  }
+
+  // POST /v1/billing/portal: a Portal session for the actor's account.
+  if (req.method === "POST" && resource === "billing" && parts[2] === "portal" && parts.length === 3) {
+    if (!state.billing[actor]) return error(409, "NoBillingAccount", "no billing account yet");
+    return reply(200, { url: `https://billing.stripe.com/p/session/${body?.flow ?? "home"}` });
+  }
+
   // DELETE /v1/account/capacity-wait: leave the capacity queue.
   if (req.method === "DELETE" && resource === "account" && parts[2] === "capacity-wait" && parts.length === 3) {
     const removed = Boolean(state.capacityWaits[actor]);
@@ -806,6 +871,12 @@ async function route(req: Request, url: URL, actor: string, body: Json): Promise
     }
     state.preferencesSpaces[actor] = uri;
     return reply(200, { preferences_space: uri });
+  }
+  // DELETE /v1/account/maintenance-unsubscribe: clears the caller's one-click
+  // unsubscribe; the same answer when there is none.
+  if (resource === "account" && parts[2] === "maintenance-unsubscribe" && parts.length === 3 && req.method === "DELETE") {
+    state.maintenanceUnsubscribed = state.maintenanceUnsubscribed.filter((d) => d !== actor);
+    return reply(200, { maintenance_unsubscribed: false });
   }
   if (resource === "account" && parts[2] === "email-proofs") {
     if (req.method === "DELETE" && parts.length === 3) {
@@ -1198,6 +1269,28 @@ async function route(req: Request, url: URL, actor: string, body: Json): Promise
 
   if (resource === "tenants" && id && (parts[3] === "domains" || parts[3] === "primary-domain")) {
     return domainsRoute(req, parts, body, actor, staff);
+  }
+
+  // tenants::retry: only a failed instance, or a create stranded in pending
+  // (nothing active, its last operation failed). A never-routed one runs its
+  // create again; a routed one re-applies as an update.
+  if (resource === "tenants" && id && req.method === "POST" && parts.length === 4 && parts[3] === "retry") {
+    const tenant = state.tenants.find((t) => t.id === id);
+    if (!tenant || !can(tenant.owner_did)) return error(404, "NotFound", "instance not found");
+    if (tenant.desired_state === "deleted") {
+      return error(409, "TenantDeleted", "this instance has been deleted");
+    }
+    const last = state.operations
+      .filter((o) => o.tenant_id === id)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+    const stranded = tenant.observed_state === "pending" && !activeOperation(id) && last?.status === "failed";
+    if (tenant.observed_state !== "failed" && !stranded) {
+      return error(409, "NotFailed", "only a failed instance can be retried");
+    }
+    if (activeOperation(id)) {
+      return error(409, "OperationInProgress", "an operation is already in progress for this instance");
+    }
+    return reply(202, { operation: enqueue(id, tenant.routed ? "update" : "create", { reason: "retry" }, actor) });
   }
 
   if (resource === "tenants" && id) {
