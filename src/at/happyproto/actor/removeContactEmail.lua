@@ -4,7 +4,8 @@
 -- a contact record with no address, so sign-in never writes one back from
 -- the PDS, and the provisioner forgets every address proven for them and
 -- every link still open. The address on their PDS account is untouched, and
--- HappyProto still checks account requests against it.
+-- HappyProto still checks account requests against it. A removed address
+-- that was proven is told it was removed (HAP-528), before its proof goes.
 --
 -- Customers and staff only, either gate admitting; each fails closed.
 
@@ -26,8 +27,12 @@ function handle(input, ctx)
     return failure("EmailNotConfigured", "Contact email isn't switched on yet.")
   end
   if not uri then return failure("Upstream", "Your preferences could not be saved.") end
+  local before = preferences.read(ctx, uri, preferences.CONTACT)
   if not preferences.write(uri, preferences.CONTACT, { source = "owner" }) then
     return failure("Upstream", "Your preferences could not be saved.")
+  end
+  if type(before) == "table" and preferences.is_email(before.email) then
+    preferences.alert_change(ctx, before.email, nil)
   end
   local status, body = provisioner(ctx, "DELETE", "/v1/account/email-proofs", nil, input.idempotencyKey)
   if status ~= 200 then

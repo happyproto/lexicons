@@ -58,6 +58,7 @@ __fail = {}
 __pds = nil
 __unsubscribed = false
 __changed = {}
+__changed_failures = 0
 __reply_n = 0
 
 local function respond(status, body)
@@ -108,6 +109,10 @@ __reply = function(method, url, opts)
     __proofs[__links[#__links]:lower()] = true
     return respond(200, { confirmed = true })
   elseif method == "post" and path == "/v1/account/contact-email/changed" then
+    if __changed_failures > 0 then
+      __changed_failures = __changed_failures - 1
+      return respond(503, { error = "Unavailable", message = "stubbed" })
+    end
     __changed[#__changed + 1] = {
       old = opts.body:match('"old_email":"([^"]+)"'),
       new = opts.body:match('"new_email":"([^"]+)"'),
@@ -438,11 +443,59 @@ describe("confirmContactEmail", () => {
     expect(JSON.stringify(log)).not.toContain("@example.com");
   });
 
+  it("tries the alert again when the provisioner can't be reached", () => {
+    const { changed, log } = run("confirmContactEmail", `{ token = "tok", idempotencyKey = "${KEY}" }`, {
+      setup: [recorded, contact(`{ email = "old@example.com", pendingEmail = "new@example.com" }`), `__links = { "new@example.com" }`, `__changed_failures = 2`].join("\n"),
+    });
+    expect(changed.map((c) => [c.old, c.new])).toEqual([["old@example.com", "new@example.com"]]);
+    expect(JSON.stringify(log)).not.toContain("not told");
+  });
+
+  it("doesn't retry a refusal", () => {
+    const { changed, log } = run("confirmContactEmail", `{ token = "tok", idempotencyKey = "${KEY}" }`, {
+      setup: [
+        recorded,
+        contact(`{ email = "old@example.com", pendingEmail = "new@example.com" }`),
+        `__links = { "new@example.com" }`,
+        // One refusal, then it would succeed: a retry would show up as a call.
+        `__changed_failures = 0`,
+        `__fail["post /v1/account/contact-email/changed"] = { 400, "NotProven" }`,
+        `local real = __reply
+         local seen = 0
+         __reply = function(m, u, o)
+           if u:find("/changed", 1, true) then
+             seen = seen + 1
+             if seen > 1 then __fail["post /v1/account/contact-email/changed"] = nil end
+           end
+           return real(m, u, o)
+         end`,
+      ].join("\n"),
+    });
+    expect(JSON.stringify(log)).toContain("NotProven");
+    expect(changed).toEqual([]);
+  });
+
   it("a sign-in that promotes a change alerts the old address too", () => {
     const { changed } = run("syncAccount", SYNC, {
       setup: [recorded, contact(`{ email = "old@example.com", pendingEmail = "new@example.com", source = "owner" }`), proven("new@example.com")].join("\n"),
     });
     expect(changed.map((c) => [c.old, c.new])).toEqual([["old@example.com", "new@example.com"]]);
+  });
+});
+
+describe("removeContactEmail and the alert", () => {
+  it("tells a removed address, before its proofs go", () => {
+    const { changed } = run("removeContactEmail", `{ idempotencyKey = "${KEY}" }`, {
+      setup: [recorded, contact(`{ email = "old@example.com", source = "owner" }`), proven("old@example.com")].join("\n"),
+    });
+    expect(changed.map((c) => [c.old, c.new ?? null])).toEqual([["old@example.com", null]]);
+  });
+
+  it("tells nobody when there was no address", () => {
+    const { changed } = run("removeContactEmail", `{ idempotencyKey = "${KEY}" }`, {
+      setup: [recorded, contact(`{ source = "owner" }`)].join("\n"),
+    });
+    expect(changed).toEqual([]);
   });
 });
 
