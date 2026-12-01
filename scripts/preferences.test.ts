@@ -491,6 +491,67 @@ describe("removeContactEmail and the alert", () => {
     expect(changed.map((c) => [c.old, c.new ?? null])).toEqual([["old@example.com", null]]);
   });
 
+  it("alerts before the proofs go", () => {
+    const { log } = run("removeContactEmail", `{ idempotencyKey = "${KEY}" }`, {
+      setup: [
+        recorded,
+        contact(`{ email = "old@example.com", source = "owner" }`),
+        `local real = __reply
+         __reply = function(m, u, o)
+           log.info("call", { method = m, path = u:gsub("^http://provisioner", "") })
+           return real(m, u, o)
+         end`,
+      ].join("\n"),
+    });
+    const paths = log.filter((l) => l.message === "call" || l.msg === "call" || JSON.stringify(l).includes('"call"'))
+      .map((l) => JSON.stringify(l))
+      .filter((l) => l.includes("/changed") || l.includes("/email-proofs"));
+    expect(paths.length).toBe(2);
+    expect(paths[0]).toContain("/changed");
+    expect(paths[1]).toContain("/email-proofs");
+  });
+
+  it("removes nothing when the record can't be read", () => {
+    const { out, changed } = run("removeContactEmail", `{ idempotencyKey = "${KEY}" }`, {
+      setup: [
+        recorded,
+        `local real_get = package.preload["happyview.spaces"]
+         package.preload["happyview.spaces"] = function()
+           local m = real_get()
+           local get = m.get
+           m.get = function(uri)
+             local h = get(uri)
+             h.records = function() error("stubbed read failure") end
+             return h
+           end
+           return m
+         end
+         package.loaded["happyview.spaces"] = nil
+         spaces = require("happyview.spaces")`,
+      ].join("\n"),
+    });
+    expect(out.error).toBe("Upstream");
+    expect(changed).toEqual([]);
+  });
+
+  it("doesn't retry a send the provider refused", () => {
+    const { log } = run("confirmContactEmail", `{ token = "tok", idempotencyKey = "${KEY}" }`, {
+      setup: [
+        recorded,
+        contact(`{ email = "old@example.com", pendingEmail = "new@example.com" }`),
+        `__links = { "new@example.com" }`,
+        `__fail["post /v1/account/contact-email/changed"] = { 502, "EmailFailed" }`,
+        `local real = __reply
+         __seen_changed = 0
+         __reply = function(m, u, o)
+           if u:find("/changed", 1, true) then __seen_changed = __seen_changed + 1 end
+           return real(m, u, o)
+         end`,
+      ].join("\n") + `\nlocal __h = handle; function handle(i, c) local r = __h(i, c); log.info("seen", { n = __seen_changed }); return r end`,
+    });
+    expect(JSON.stringify(log)).toContain('"n":1');
+  });
+
   it("tells nobody when there was no address", () => {
     const { changed } = run("removeContactEmail", `{ idempotencyKey = "${KEY}" }`, {
       setup: [recorded, contact(`{ source = "owner" }`)].join("\n"),

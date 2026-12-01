@@ -924,14 +924,20 @@ end
 --- only when that address was proven to be the caller's, and tells staff
 --- when an alert can't go. Tried three times, since nothing calls again once
 --- the change is written; the provisioner sends the same change once, so a
---- retry never mails twice. A refusal (4xx) isn't retried. Best-effort: the
+--- retry never mails twice. A refusal (4xx) or a refused send isn't retried. Best-effort: the
 --- change stands either way. Logs a failure, never an address.
 function preferences.alert_change(ctx, old, new)
   local status, body
   for _ = 1, 3 do
     status, body = provisioner(ctx, "POST", "/v1/account/contact-email/changed",
       { old_email = old, new_email = new }, "contact-changed-" .. require("internal.tids").create())
-    if status == 200 or (type(status) == "number" and status >= 400 and status < 500) then break end
+    -- Done, refused (4xx), or a send the provider refused: the provisioner
+    -- has already told staff about that one, and a retry would only tell
+    -- them again.
+    if status == 200 or (type(status) == "number" and status >= 400 and status < 500)
+      or (type(body) == "table" and body.error == "EmailFailed") then
+      break
+    end
   end
   if status ~= 200 then
     log.error("the old contact email was not told about the change", {

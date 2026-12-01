@@ -27,7 +27,9 @@ function handle(input, ctx)
     return failure("EmailNotConfigured", "Contact email isn't switched on yet.")
   end
   if not uri then return failure("Upstream", "Your preferences could not be saved.") end
+  -- Read first: once the proofs are gone, the address can never be told.
   local before = preferences.read(ctx, uri, preferences.CONTACT)
+  if before == nil then return failure("Upstream", "Your preferences could not be read.") end
   if not preferences.write(uri, preferences.CONTACT, { source = "owner" }) then
     return failure("Upstream", "Your preferences could not be saved.")
   end
