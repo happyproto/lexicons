@@ -36,9 +36,13 @@ function handle(input, ctx)
     accepted = body.terms_accepted,
     signedUp = body.signed_up == true,
   }
+  -- Passed on only when well formed: a non-empty version, and a whole-second
+  -- UTC time as the provisioner writes it (2026-12-12T06:00:00Z).
   local upcoming = body.terms_upcoming
   if type(upcoming) == "table" and type(upcoming.terms_version) == "string"
-    and type(upcoming.effective_at) == "string" then
+    and upcoming.terms_version ~= ""
+    and type(upcoming.effective_at) == "string"
+    and string.match(upcoming.effective_at, "^%d%d%d%d%-%d%d%-%d%dT%d%d:%d%d:%d%dZ$") then
     out.upcoming = { termsVersion = upcoming.terms_version, effectiveAt = upcoming.effective_at }
   end
   return out

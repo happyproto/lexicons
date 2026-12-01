@@ -117,6 +117,8 @@ function fresh() {
     signedUp: [] as string[],
     /** The previous terms and when they stop counting, during a change. */
     termsPrevious: null as { version: string; until: string } | null,
+    /** DID -> a raw `terms_upcoming` to send instead of the computed one, to test bad replies. */
+    termsUpcomingRaw: {} as Record<string, unknown>,
     /** DID -> GET /v1/account's `billing`; absent while billing is off. */
     billing: {} as Record<string, Json>,
     /** Whether every trial slot without a card is taken. */
@@ -609,14 +611,21 @@ function accountBody(actor: string): Json {
     suspended: Boolean(state.suspended[actor]),
     capacity_wait: state.capacityWaits[actor] ?? null,
     signed_up: state.signedUp.includes(actor),
-    ...(onPreviousTerms(actor)
-      ? { terms_upcoming: { terms_version: TERMS_VERSION, effective_at: state.termsPrevious!.until } }
-      : {}),
+    ...(actor in state.termsUpcomingRaw
+      ? { terms_upcoming: state.termsUpcomingRaw[actor] }
+      : onPreviousTerms(actor)
+        ? { terms_upcoming: { terms_version: TERMS_VERSION, effective_at: wholeSeconds(state.termsPrevious!.until) } }
+        : {}),
     billing: state.billing[actor] ?? null,
     trial: state.billing[actor] && !state.billing[actor].has_payment_method
       ? { card_free: true, instance_limit: 1, resource_plan: "small", pool_full: state.trialPoolFull }
       : null,
   };
+}
+
+/** As the provisioner writes times: whole seconds, UTC, Z. */
+function wholeSeconds(at: string): string {
+  return new Date(at).toISOString().replace(/\.\d{3}Z$/, "Z");
 }
 
 /** Whether the account is on the previous terms, while they still count. */
