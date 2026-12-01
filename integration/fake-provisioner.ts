@@ -14,10 +14,13 @@
  *
  * Control routes, all under /__:
  *   POST /__state    seed { tenants?, operations?, plans?, hosts?, staff?, instanceLimit?,
- *                    entitlementMode?, invites?, accountTerms?,
+ *                    entitlementMode?, invites?, accountTerms?, termsPrevious?,
  *                    maintenanceUnsubscribed? }. maintenanceUnsubscribed lists
  *                    the DIDs that used a notice's one-click unsubscribe. accountTerms maps a DID to
- *                    the terms version its account accepted at sign-in. invites are rows as the
+ *                    the terms version its account accepted at sign-in. termsPrevious is
+ *                    {version, until} (TERMS_PREVIOUS_VERSION and TERMS_PREVIOUS_UNTIL): an
+ *                    account on that version still counts as accepted before until, and is
+ *                    told of the terms to come. invites are rows as the
  *                    real table holds them, token_hash included. entitlementMode is "invite" (the
  *                    default, as production runs: anyone may create and
  *                    change) or "staff" (entitlement.rs today: only staff may,
@@ -112,6 +115,10 @@ function fresh() {
     capacityWaits: {} as Record<string, Json>,
     /** DIDs that signed up in the open beta. */
     signedUp: [] as string[],
+    /** The previous terms and when they stop counting, during a change. */
+    termsPrevious: null as { version: string; until: string } | null,
+    /** DID -> a raw `terms_upcoming` to send instead of the computed one, to test bad replies. */
+    termsUpcomingRaw: {} as Record<string, unknown>,
     /** DID -> GET /v1/account's `billing`; absent while billing is off. */
     billing: {} as Record<string, Json>,
     /** Whether every trial slot without a card is taken. */
@@ -480,7 +487,7 @@ function termsRefusal(terms: Json): Response | null {
 function accountTermsRefusal(actor: string): Response | null {
   const accepted = state.accountTerms[actor];
   if (accepted === undefined) return error(400, "TermsRequired", "accept the beta terms to create an instance");
-  if (accepted !== TERMS_VERSION) {
+  if (accepted !== TERMS_VERSION && !onPreviousTerms(actor)) {
     return error(400, "TermsOutdated", "the beta terms have changed; reload and accept the current ones");
   }
   return null;
@@ -593,7 +600,7 @@ function accountBody(actor: string): Json {
     maintenance_unsubscribed: state.maintenanceUnsubscribed.includes(actor),
     contact_email: state.contactEmail,
     terms_version: TERMS_VERSION,
-    terms_accepted: state.accountTerms[actor] === TERMS_VERSION,
+    terms_accepted: state.accountTerms[actor] === TERMS_VERSION || onPreviousTerms(actor),
     deleted_instance_count: inGrace(actor).length,
     deleted_instances: inGrace(actor).map((t) => ({
       id: t.id,
@@ -604,11 +611,29 @@ function accountBody(actor: string): Json {
     suspended: Boolean(state.suspended[actor]),
     capacity_wait: state.capacityWaits[actor] ?? null,
     signed_up: state.signedUp.includes(actor),
+    ...(actor in state.termsUpcomingRaw
+      ? { terms_upcoming: state.termsUpcomingRaw[actor] }
+      : onPreviousTerms(actor)
+        ? { terms_upcoming: { terms_version: TERMS_VERSION, effective_at: wholeSeconds(state.termsPrevious!.until) } }
+        : {}),
     billing: state.billing[actor] ?? null,
     trial: state.billing[actor] && !state.billing[actor].has_payment_method
       ? { card_free: true, instance_limit: 1, resource_plan: "small", pool_full: state.trialPoolFull }
       : null,
   };
+}
+
+/** As the provisioner writes times: whole seconds, UTC, Z. */
+function wholeSeconds(at: string): string {
+  return new Date(at).toISOString().replace(/\.\d{3}Z$/, "Z");
+}
+
+/** Whether the account is on the previous terms, while they still count. */
+function onPreviousTerms(actor: string): boolean {
+  const previous = state.termsPrevious;
+  return previous !== null
+    && state.accountTerms[actor] === previous.version
+    && Date.now() < Date.parse(previous.until);
 }
 
 /**

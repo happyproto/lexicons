@@ -55,6 +55,10 @@ export const provisioner = {
     tenantUsage?: Record<string, any>;
     /** Tenant id -> `{stage, rotated_at?, sealing?, blocked_by?}`. */
     encryptionKeys?: Record<string, any>;
+    /** The previous terms and when they stop counting (TERMS_PREVIOUS_*). */
+    termsPrevious?: { version: string; until: string } | null;
+    /** DID -> a raw `terms_upcoming` reply, to test malformed ones. */
+    termsUpcomingRaw?: Record<string, unknown>;
     /** DID -> GET /v1/account's `billing`. */
     billing?: Record<string, any>;
     /** Whether every trial slot without a card is taken. */

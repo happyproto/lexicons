@@ -587,6 +587,57 @@ describe("actor.getTerms", () => {
     expect((await ok(GET_TERMS, "customer")).accepted).toBe(false);
   });
 
+  test("during a terms change, an account on the previous terms is accepted and told what comes next", async () => {
+    // Whole seconds, as the provisioner writes them.
+    const until = new Date(Date.now() + 86_400_000).toISOString().replace(/\.\d{3}Z$/, "Z");
+    await provisioner.state({
+      accountTerms: { [s.accounts.customer.did]: "beta-2026-10", [s.accounts.staff.did]: TERMS.termsVersion },
+      termsPrevious: { version: "beta-2026-10", until },
+    });
+    expect(await ok(GET_TERMS, "customer")).toEqual({
+      termsVersion: TERMS.termsVersion,
+      accepted: true,
+      signedUp: false,
+      upcoming: { termsVersion: TERMS.termsVersion, effectiveAt: until },
+    });
+    // On the new terms already: nothing to announce.
+    expect((await ok(GET_TERMS, "staff")).upcoming).toBeUndefined();
+  });
+
+  test("once the previous terms stop counting, the account must accept again", async () => {
+    await provisioner.state({
+      accountTerms: { [s.accounts.customer.did]: "beta-2026-10" },
+      termsPrevious: { version: "beta-2026-10", until: new Date(Date.now() - 1000).toISOString() },
+    });
+    const out = await ok(GET_TERMS, "customer");
+    expect(out.accepted).toBe(false);
+    expect(out.upcoming).toBeUndefined();
+  });
+
+  test("a malformed terms_upcoming is never passed on", async () => {
+    const bad: unknown[] = [
+      null,
+      "2026-12-12T06:00:00Z",
+      { terms_version: "beta-2026-12" },
+      { effective_at: "2026-12-12T06:00:00Z" },
+      { terms_version: "", effective_at: "2026-12-12T06:00:00Z" },
+      { terms_version: 12, effective_at: "2026-12-12T06:00:00Z" },
+      { terms_version: "beta-2026-12", effective_at: "" },
+      { terms_version: "beta-2026-12", effective_at: "soon" },
+      { terms_version: "beta-2026-12", effective_at: "2026-12-12T06:00:00.000Z" },
+      { terms_version: "beta-2026-12", effective_at: "2026-12-12T00:00:00-06:00" },
+    ];
+    for (const raw of bad) {
+      await provisioner.state({
+        accountTerms: { [s.accounts.customer.did]: TERMS.termsVersion },
+        termsUpcomingRaw: { [s.accounts.customer.did]: raw },
+      });
+      const out = await ok(GET_TERMS, "customer");
+      expect([raw, out.upcoming]).toEqual([raw, undefined]);
+      expect(out.accepted).toBe(true);
+    }
+  });
+
   test("anyone neither customer nor staff is refused, without a provisioner call", async () => {
     await fails(GET_TERMS, "outsider", "Forbidden");
     await fails(GET_TERMS, null, "AuthRequired");
