@@ -686,6 +686,9 @@ function billing.public(b, ctx)
     -- paying (absent until it's set).
     cohort = (b.cohort == "closed_beta" or b.cohort == "open_beta") and b.cohort or nil,
     closedBetaBillingStarts = billing.time(b.closed_beta_billing_starts),
+    -- The card is pinned on the subscription (a Checkout that took a card):
+    -- the Portal can't change it, so a failed payment goes to support.
+    cardOnSubscription = b.card_on_subscription == true,
     -- A trial without a card runs every instance at Hobby's resources and limits.
     clamped = b.clamped == true,
     plans = json.to_array(plans),
