@@ -570,6 +570,7 @@ billing.ERRORS = {
   RecoveryNotAvailable = "There's no failed payment to fix with a new card.",
   CheckoutInProgress = "Another Checkout for this account is under way. Try again shortly.",
   BillingProviderError = "Stripe couldn't complete the request. Try again shortly.",
+  RecoveryRefunded = "The account was already up to date, so this payment was refunded.",
   BillingUnavailable = "Billing is unavailable right now. Try again later.",
   InvalidCode = "That waitlist code doesn't exist.",
   CodeUsed = "That waitlist code has been used.",

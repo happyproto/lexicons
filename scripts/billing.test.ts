@@ -243,8 +243,8 @@ describe("billing.confirmCheckout", () => {
     expect(out.error).toBe("Forbidden");
   });
 
-  it("passes CheckoutNotComplete and CheckoutExpired through", () => {
-    for (const code of ["CheckoutNotComplete", "CheckoutExpired"]) {
+  it("passes CheckoutNotComplete, CheckoutExpired and RecoveryRefunded through", () => {
+    for (const code of ["CheckoutNotComplete", "CheckoutExpired", "RecoveryRefunded"]) {
       const { out } = run("billing/confirmCheckout", input(), {
         "/v1/billing/checkout/confirm": { status: 400, body: refusal(code) },
       });
