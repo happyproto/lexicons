@@ -136,6 +136,16 @@ describe("billing.createCheckout", () => {
     expect(bodyOf(post)).toEqual({ plan: "pro", code: "WL-12345678", with_card: false });
   });
 
+  it("trial false asks for no trial; true or absent sends nothing", () => {
+    const none = run("billing/createCheckout", input(", withCard = true, trial = false"), checkout);
+    expect(bodyOf(none.calls.find((c) => c.fn === "post"))).toEqual({ plan: "pro", with_card: true, trial: false });
+    for (const extra of [", trial = true", ""]) {
+      const { calls } = run("billing/createCheckout", input(extra), checkout);
+      expect(bodyOf(calls.find((c) => c.fn === "post")).trial).toBeUndefined();
+    }
+    expect(run("billing/createCheckout", input(", trial = \"no\""), checkout).out.error).toBe("InvalidRequest");
+  });
+
   it("withCard asks for a card now", () => {
     const { calls } = run("billing/createCheckout", input(", withCard = true"), checkout);
     expect(bodyOf(calls.find((c) => c.fn === "post"))).toEqual({ plan: "pro", with_card: true });

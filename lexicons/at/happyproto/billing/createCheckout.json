@@ -23,6 +23,10 @@
               "type": "boolean",
               "description": "Take a card now and run the plan at once, which skips the trial pool. Without it, an account that hasn't had a trial gets one without a card, at Hobby resources until a card is added."
             },
+            "trial": {
+              "type": "boolean",
+              "description": "false: subscribe with no trial at all, taking a card and the first payment now, as when no trial place is free. Absent: the account's trial applies as usual."
+            },
             "code": {
               "type": "string",
               "maxLength": 64,

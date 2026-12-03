@@ -5,7 +5,8 @@
 --
 -- The provisioner builds the Checkout, including where Stripe sends the
 -- caller back to (the dashboard's own address, from its configuration), so
--- nothing the caller sends sets the return. Without withCard, an account
+-- nothing the caller sends sets the return. trial false subscribes with no
+-- trial at all: a card, and the first charge now. Without withCard, an account
 -- that hasn't had a trial gets one without a card; withCard takes a card now
 -- and skips the trial pool. Whether the account gets the closed beta's later
 -- start is the provisioner's call, from the account, never an input.
@@ -24,6 +25,9 @@ function handle(input, ctx)
   if input.withCard ~= nil and type(input.withCard) ~= "boolean" then
     return failure("InvalidRequest", "withCard must be true or false.")
   end
+  if input.trial ~= nil and type(input.trial) ~= "boolean" then
+    return failure("InvalidRequest", "trial must be true or false.")
+  end
   local code = nil
   if input.code ~= nil then
     if type(input.code) ~= "string" or input.code == "" or #input.code > 64 then
@@ -32,11 +36,17 @@ function handle(input, ctx)
     code = input.code
   end
 
-  local status, body = provisioner(ctx, "POST", "/v1/billing/checkout", {
+  local request = {
     plan = input.plan,
     code = code,
     with_card = input.withCard == true,
-  }, input.idempotencyKey)
+  }
+  -- Only an explicit false is sent: no trial, the first charge now. (Not
+  -- `x and false or nil`, which is always nil in Lua.)
+  if input.trial == false then
+    request.trial = false
+  end
+  local status, body = provisioner(ctx, "POST", "/v1/billing/checkout", request, input.idempotencyKey)
   local url = type(body) == "table" and billing.url(ctx, body.url) or nil
   if status ~= 200 or not url then
     return billing.failure(status, body)
