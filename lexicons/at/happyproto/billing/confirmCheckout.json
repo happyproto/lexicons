@@ -163,6 +163,14 @@
           "description": "Confirming a recovery found the account already up to date (the old subscription was paid meanwhile, or another recovery landed), so this payment was refunded and its subscription cancelled."
         },
         {
+          "name": "RecoveryPending",
+          "description": "A recovery Checkout was completed but couldn't be taken on yet, so no new one opens. Try again in a minute."
+        },
+        {
+          "name": "RecoveryNeedsSupport",
+          "description": "The account's closed-beta discount can't be carried to a new subscription automatically; support handles it."
+        },
+        {
           "name": "BillingUnavailable",
           "description": "Billing is switched off, or unavailable for now."
         },

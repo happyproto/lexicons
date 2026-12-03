@@ -565,6 +565,8 @@ describe("billing.recover", () => {
       [403, "AccountSuspended"],
       [503, "BillingUnavailable"],
       [502, "BillingProviderError"],
+      [409, "RecoveryPending"],
+      [409, "RecoveryNeedsSupport"],
     ] as const) {
       expect(
         run("billing/recover", `{ idempotencyKey = "${KEY}" }`, { "/v1/billing/recover": { status, body: refusal(code) } }).out.error,
