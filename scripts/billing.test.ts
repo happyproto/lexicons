@@ -104,6 +104,7 @@ const BILLING = `{
 }`;
 const PUBLIC_BILLING = {
   status: "trialing",
+  cardOnSubscription: false,
   clamped: true,
   exempt: false,
   hasPaymentMethod: false,
@@ -338,6 +339,11 @@ describe("actor.getAccount", () => {
     const odd = run("actor/getAccount", "{}", account(`, billing = { status = "none", cohort = "staff", closed_beta_billing_starts = "null" }`));
     expect(odd.out.billing.cohort).toBeUndefined();
     expect(odd.out.billing.closedBetaBillingStarts).toBeUndefined();
+  });
+
+  it("says when the card is pinned on the subscription", () => {
+    const { out } = run("actor/getAccount", "{}", account(`, billing = { status = "unpaid", card_on_subscription = true }`));
+    expect(out.billing.cardOnSubscription).toBe(true);
   });
 
   it("carries a canceled hold", () => {

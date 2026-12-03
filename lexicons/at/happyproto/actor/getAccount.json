@@ -266,6 +266,10 @@
           "type": "string",
           "format": "datetime",
           "description": "When closed-beta accounts start paying. Absent until it's set; closed-beta accounts can't subscribe until then."
+        },
+        "cardOnSubscription": {
+          "type": "boolean",
+          "description": "The card is pinned on the subscription, so the Customer Portal can't change it: a failed payment is fixed through support."
         }
       }
     },
