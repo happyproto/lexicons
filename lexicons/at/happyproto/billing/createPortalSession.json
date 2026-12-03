@@ -150,6 +150,30 @@
           "description": "A closed-beta account asked for a Checkout before closed-beta billing has started."
         },
         {
+          "name": "RecoveryNotAvailable",
+          "description": "There is no failed payment on a pinned card to recover."
+        },
+        {
+          "name": "CheckoutInProgress",
+          "description": "Another Checkout for the account is running. Try again shortly."
+        },
+        {
+          "name": "BillingProviderError",
+          "description": "Stripe could not complete the request. Try again shortly."
+        },
+        {
+          "name": "RecoveryRefunded",
+          "description": "Confirming a recovery found the account already up to date (the old subscription was paid meanwhile, or another recovery landed), so this payment was refunded and its subscription cancelled."
+        },
+        {
+          "name": "RecoveryPending",
+          "description": "A recovery Checkout was completed but couldn't be taken on yet, so no new one opens. Try again in a minute."
+        },
+        {
+          "name": "RecoveryNeedsSupport",
+          "description": "The account's closed-beta discount can't be carried to a new subscription automatically; support handles it."
+        },
+        {
           "name": "BillingUnavailable",
           "description": "Billing is switched off, or unavailable for now."
         },

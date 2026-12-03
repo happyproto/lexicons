@@ -27,6 +27,7 @@ for (const name of [
   "billing/confirmCheckout",
   "billing/createPortalSession",
   "billing/resume",
+  "billing/recover",
   "actor/getAccount",
   "server/createInstance",
   "server/startInstance",
@@ -105,6 +106,7 @@ const BILLING = `{
 const PUBLIC_BILLING = {
   status: "trialing",
   cardOnSubscription: false,
+  recoveryAvailable: false,
   clamped: true,
   exempt: false,
   hasPaymentMethod: false,
@@ -241,8 +243,8 @@ describe("billing.confirmCheckout", () => {
     expect(out.error).toBe("Forbidden");
   });
 
-  it("passes CheckoutNotComplete and CheckoutExpired through", () => {
-    for (const code of ["CheckoutNotComplete", "CheckoutExpired"]) {
+  it("passes CheckoutNotComplete, CheckoutExpired and RecoveryRefunded through", () => {
+    for (const code of ["CheckoutNotComplete", "CheckoutExpired", "RecoveryRefunded"]) {
       const { out } = run("billing/confirmCheckout", input(), {
         "/v1/billing/checkout/confirm": { status: 400, body: refusal(code) },
       });
@@ -344,6 +346,13 @@ describe("actor.getAccount", () => {
   it("says when the card is pinned on the subscription", () => {
     const { out } = run("actor/getAccount", "{}", account(`, billing = { status = "unpaid", card_on_subscription = true }`));
     expect(out.billing.cardOnSubscription).toBe(true);
+  });
+
+  it("says when a new Checkout can recover a failed payment", () => {
+    const yes = run("actor/getAccount", "{}", account(`, billing = { status = "unpaid", card_on_subscription = true, recovery = { available = true } }`));
+    expect(yes.out.billing.recoveryAvailable).toBe(true);
+    const no = run("actor/getAccount", "{}", account(`, billing = { status = "unpaid", recovery = { available = false } }`));
+    expect(no.out.billing.recoveryAvailable).toBe(false);
   });
 
   it("carries a canceled hold", () => {
@@ -529,6 +538,46 @@ describe("billing.resume", () => {
       ).toBe(code);
     }
     const bad = run("billing/resume", `{ idempotencyKey = "nope" }`);
+    expect(bad.out.error).toBe("InvalidRequest");
+    expect(bad.calls.filter((c) => c.fn === "post")).toEqual([]);
+  });
+});
+
+describe("billing.recover", () => {
+  it("starts the recovery Checkout and returns only its URL", () => {
+    const { out, calls } = run("billing/recover", `{ idempotencyKey = "${KEY}" }`, {
+      "/v1/billing/recover": {
+        status: 200,
+        body: `{ url = "https://checkout.stripe.com/c/pay/cs_test_r", session_id = "cs_test_r", expires_at = "2026-12-22T15:00:00Z" }`,
+      },
+    });
+    expect(out).toEqual({ url: "https://checkout.stripe.com/c/pay/cs_test_r", sessionId: "cs_test_r", expiresAt: "2026-12-22T15:00:00Z" });
+    const post = calls.find((c) => c.fn === "post");
+    expect(post.url).toBe("http://provisioner:8080/v1/billing/recover");
+    expect(post.opts.headers["Idempotency-Key"]).toBe(KEY);
+    expect(post.opts.body).toBeUndefined();
+  });
+
+  it("passes its refusals through, and refuses a foreign URL", () => {
+    for (const [status, code] of [
+      [409, "RecoveryNotAvailable"],
+      [409, "CheckoutInProgress"],
+      [403, "AccountSuspended"],
+      [503, "BillingUnavailable"],
+      [502, "BillingProviderError"],
+      [409, "RecoveryPending"],
+      [409, "RecoveryNeedsSupport"],
+    ] as const) {
+      expect(
+        run("billing/recover", `{ idempotencyKey = "${KEY}" }`, { "/v1/billing/recover": { status, body: refusal(code) } }).out.error,
+      ).toBe(code);
+    }
+    expect(
+      run("billing/recover", `{ idempotencyKey = "${KEY}" }`, {
+        "/v1/billing/recover": { status: 200, body: `{ url = "https://example.com/x" }` },
+      }).out.error,
+    ).toBe("Upstream");
+    const bad = run("billing/recover", `{ idempotencyKey = "nope" }`);
     expect(bad.out.error).toBe("InvalidRequest");
     expect(bad.calls.filter((c) => c.fn === "post")).toEqual([]);
   });

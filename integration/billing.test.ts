@@ -80,4 +80,16 @@ describe("billing", () => {
     await ok(billing("confirmCheckout"), "customer", { input: { sessionId: "cs_test_1", idempotencyKey: key() } });
     await fails(billing("resume"), "customer", "CardRequired", { input: { idempotencyKey: key() } });
   });
+
+  test("recovering needs a failed pinned card", async () => {
+    await fails(billing("recover"), "customer", "RecoveryNotAvailable", { input: { idempotencyKey: key() } });
+    await provisioner.state({
+      billing: { [s.accounts.customer.did]: { status: "unpaid", card_on_subscription: true, recovery: { available: true } } },
+    });
+    expect(await ok(billing("recover"), "customer", { input: { idempotencyKey: key() } })).toMatchObject({
+      url: "https://checkout.stripe.com/c/pay/cs_test_recover",
+      sessionId: "cs_test_recover",
+    });
+    expect((await ok(actor("getAccount"), "customer")).billing.recoveryAvailable).toBe(true);
+  });
 });
