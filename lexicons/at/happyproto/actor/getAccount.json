@@ -270,6 +270,10 @@
         "cardOnSubscription": {
           "type": "boolean",
           "description": "The card is pinned on the subscription, so the Customer Portal can't change it: a failed payment is fixed through support."
+        },
+        "recoveryAvailable": {
+          "type": "boolean",
+          "description": "A failed payment on a pinned card that a new Checkout can fix (billing.recover): the owner re-enters a card, and the failed period is written off."
         }
       }
     },

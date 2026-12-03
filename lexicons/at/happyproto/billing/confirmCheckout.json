@@ -147,6 +147,18 @@
           "description": "A closed-beta account asked for a Checkout before closed-beta billing has started."
         },
         {
+          "name": "RecoveryNotAvailable",
+          "description": "There is no failed payment on a pinned card to recover."
+        },
+        {
+          "name": "CheckoutInProgress",
+          "description": "Another Checkout for the account is running. Try again shortly."
+        },
+        {
+          "name": "BillingProviderError",
+          "description": "Stripe could not complete the request. Try again shortly."
+        },
+        {
           "name": "BillingUnavailable",
           "description": "Billing is switched off, or unavailable for now."
         },
@@ -265,6 +277,10 @@
         "cardOnSubscription": {
           "type": "boolean",
           "description": "The card is pinned on the subscription, so the Customer Portal can't change it: a failed payment is fixed through support."
+        },
+        "recoveryAvailable": {
+          "type": "boolean",
+          "description": "A failed payment on a pinned card that a new Checkout can fix (billing.recover): the owner re-enters a card, and the failed period is written off."
         }
       }
     },

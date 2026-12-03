@@ -807,6 +807,12 @@ async function route(req: Request, url: URL, actor: string, body: Json): Promise
     return reply(200, state.billing[actor]);
   }
 
+  // POST /v1/billing/recover: a Checkout replacing a subscription whose pinned card failed.
+  if (req.method === "POST" && resource === "billing" && parts[2] === "recover" && parts.length === 3) {
+    if (!state.billing[actor]?.recovery?.available) return error(409, "RecoveryNotAvailable", "nothing to recover");
+    return reply(200, { url: "https://checkout.stripe.com/c/pay/cs_test_recover", session_id: "cs_test_recover", expires_at: "2026-12-22T15:00:00Z" });
+  }
+
   // POST /v1/billing/resume: retry a paused trial's resume.
   if (req.method === "POST" && resource === "billing" && parts[2] === "resume" && parts.length === 3) {
     const b = state.billing[actor];

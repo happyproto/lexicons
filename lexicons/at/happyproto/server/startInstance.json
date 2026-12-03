@@ -146,6 +146,18 @@
           "description": "A closed-beta account asked for a Checkout before closed-beta billing has started."
         },
         {
+          "name": "RecoveryNotAvailable",
+          "description": "There is no failed payment on a pinned card to recover."
+        },
+        {
+          "name": "CheckoutInProgress",
+          "description": "Another Checkout for the account is running. Try again shortly."
+        },
+        {
+          "name": "BillingProviderError",
+          "description": "Stripe could not complete the request. Try again shortly."
+        },
+        {
           "name": "BillingUnavailable",
           "description": "Billing is switched off, or unavailable for now."
         },

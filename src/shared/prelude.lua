@@ -567,6 +567,9 @@ billing.ERRORS = {
   BillingInProgress = "Another billing change is under way. Try again shortly.",
   CardChanged = "The card changed while it was being charged. Try again.",
   ClosedBetaNotBilling = "Billing for closed-beta accounts hasn't started yet.",
+  RecoveryNotAvailable = "This account has no failed payment to recover with a new card.",
+  CheckoutInProgress = "Another Checkout for this account is under way. Try again shortly.",
+  BillingProviderError = "Stripe couldn't complete the request. Try again shortly.",
   BillingUnavailable = "Billing is unavailable right now. Try again later.",
   InvalidCode = "That waitlist code doesn't exist.",
   CodeUsed = "That waitlist code has been used.",
@@ -689,6 +692,9 @@ function billing.public(b, ctx)
     -- The card is pinned on the subscription (a Checkout that took a card):
     -- the Portal can't change it, so a failed payment goes to support.
     cardOnSubscription = b.card_on_subscription == true,
+    -- A failed payment on a pinned card that a new Checkout can recover:
+    -- the owner re-enters a card (billing.recover).
+    recoveryAvailable = type(b.recovery) == "table" and b.recovery.available == true,
     -- A trial without a card runs every instance at Hobby's resources and limits.
     clamped = b.clamped == true,
     plans = json.to_array(plans),
