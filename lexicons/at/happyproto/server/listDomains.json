@@ -36,7 +36,12 @@
                 "type": "ref",
                 "ref": "#domain"
               },
-              "description": "The custom domains, at most one today."
+              "description": "The custom domains: pending, verified and lapsed."
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "How many custom domains the instance's plan allows (Hobby's for a card-free trial). After a downgrade, domains may number more than this: they keep working, and none can be added until there are fewer."
             },
             "requestedPrimary": {
               "type": "string",

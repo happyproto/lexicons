@@ -41,6 +41,7 @@ export const provisioner = {
     invites?: any[];
     /** CUSTOM_DOMAINS_ENABLED; off unless set. */
     customDomains?: boolean;
+    domainLimit?: number;
     /** Domain rows: the API's Domain shape plus tenant_id (and removed: true). */
     domains?: any[];
     /** GET /v1/autoscale's answer; PATCH changes paused on it. */

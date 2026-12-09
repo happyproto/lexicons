@@ -99,7 +99,13 @@ afterAll(async () => {
 describe("server.listDomains", () => {
   test("lists the platform subdomain as primary and no custom domain yet", async () => {
     const out = await ok(server("listDomains"), "customer", { params: { instanceId: MINE } });
-    expect(out).toEqual({ platform: { hostname: "alpha.hpy.at", primary: true }, domains: [] });
+    expect(out).toEqual({ platform: { hostname: "alpha.hpy.at", primary: true }, domains: [], limit: 1 });
+  });
+
+  test("passes the plan's domain limit through", async () => {
+    await provisioner.state({ domainLimit: 3 });
+    const out = await ok(server("listDomains"), "customer", { params: { instanceId: MINE } });
+    expect(out.limit).toBe(3);
   });
 
   test("answers NotAvailable while custom domains are switched off", async () => {
@@ -158,6 +164,14 @@ describe("server.addDomain", () => {
 
     const listed = await ok(server("listDomains"), "customer", { params: { instanceId: MINE } });
     expect(listed.domains.map((d: any) => d.id)).toEqual([out.domain.id]);
+  });
+
+  test("a plan that allows more takes a second domain", async () => {
+    await provisioner.state({ domainLimit: 3, domains: [domain(VERIFIED, "app.example.com")] });
+    const out = await ok(server("addDomain"), "customer", {
+      input: { instanceId: MINE, hostname: "other.example.com", idempotencyKey: crypto.randomUUID() },
+    });
+    expect(out.domain.hostname).toBe("other.example.com");
   });
 
   test("a second domain is DomainLimit", async () => {

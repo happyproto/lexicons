@@ -27,6 +27,7 @@
  *                    everyone else gets 403 NotEntitled). customDomains turns
  *                    the domain routes on (CUSTOM_DOMAINS_ENABLED; off by
  *                    default, as production runs until it is switched on).
+ *                    domainLimit is every instance's plan limit (1 by default).
  *                    domains are rows: the API's Domain shape plus tenant_id,
  *                    and removed: true for one that is gone.
  *                    autoscale is GET /v1/autoscale's answer; hostRequests
@@ -128,6 +129,8 @@ function fresh() {
     entitlementMode: "invite" as "invite" | "staff",
     invites: [] as Json[],
     customDomains: false,
+    /** The plan's custom-domain limit every instance gets (`limit_custom_domains`). */
+    domainLimit: 1,
     domains: [] as Json[],
     /** GET /v1/tenants/:id/logs's page, by tenant id. */
     logs: {} as Record<string, Json>,
@@ -362,8 +365,8 @@ function liveDomains(tenantId: string): Json[] {
 
 /**
  * The /v1/tenants/:id/domains routes, with the rulings T4 settled: 404
- * NotAvailable for non-staff while the flag is off, one live domain per
- * instance, DELETE answering {operation} (null unless routing changed).
+ * NotAvailable for non-staff while the flag is off, the plan's domainLimit
+ * live domains per instance, DELETE answering {operation} (null unless routing changed).
  */
 function domainsRoute(req: Request, parts: string[], body: Json, actor: string, staff: boolean): Response {
   if (!state.customDomains && !staff) {
@@ -382,6 +385,7 @@ function domainsRoute(req: Request, parts: string[], body: Json, actor: string, 
       platform: { hostname: base, primary: !domains.some((d) => d.primary) },
       domains: domains.map(domainRow),
       requestedPrimary: tenant.requested_primary ?? null,
+      limit: state.domainLimit,
     });
   }
 
@@ -421,7 +425,9 @@ function domainsRoute(req: Request, parts: string[], body: Json, actor: string, 
     if (live.some((d) => d.hostname === hostname)) {
       return error(409, "DomainExists", "this instance already has that domain");
     }
-    if (live.length >= 1) return error(409, "DomainLimit", "this instance already has a custom domain");
+    if (live.length >= state.domainLimit) {
+      return error(409, "DomainLimit", `this instance's plan allows ${state.domainLimit} custom domains`);
+    }
     const token = crypto.randomUUID().replaceAll("-", "").slice(0, 26);
     const now = new Date();
     const domain = {
