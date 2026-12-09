@@ -1,7 +1,8 @@
 -- at.happyproto.server.listDomains
 --
 -- The domains of one of the caller's own instances: its platform subdomain,
--- which always serves it, and any custom domain. Customers only.
+-- which always serves it, its custom domains, and how many its plan allows.
+-- Customers only.
 --
 -- Ownership is checked here with owned_tenant, not left to the provisioner,
 -- which answers staff for ANY tenant. While custom domains are switched off
@@ -40,5 +41,7 @@ function handle(input, ctx)
     domains = json.to_array(domains),
     -- Set only while a switch of primary is in flight.
     requestedPrimary = string_or_nil(body.requestedPrimary),
+    -- The plan's custom-domain limit; absent if the provisioner predates it.
+    limit = (type(body.limit) == "number" and body.limit >= 0) and math.floor(body.limit) or nil,
   }
 end

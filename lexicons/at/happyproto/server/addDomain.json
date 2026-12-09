@@ -112,7 +112,7 @@
         },
         {
           "name": "DomainLimit",
-          "description": "The instance already has as many custom domains as it may."
+          "description": "The instance already has as many custom domains as its plan allows. A downgrade removes none; remove one, or move to a larger plan, to add another."
         },
         {
           "name": "TooSoon",
