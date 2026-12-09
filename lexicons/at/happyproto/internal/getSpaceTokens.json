@@ -1,0 +1,67 @@
+{
+  "lexicon": 1,
+  "id": "at.happyproto.internal.getSpaceTokens",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "A short-lived token minted as HappyProto's own account (HAPPYPROTO_DID), through its linked repo on this instance, for HappyProto's provisioner, which reads the member lists of connected groups. Give either space, for a delegation token, or aud and lxm, for a service-auth token. Only the provisioner may call it, with a service-auth token; everyone else is refused.",
+      "parameters": {
+        "type": "params",
+        "properties": {
+          "space": {
+            "type": "string",
+            "maxLength": 2048,
+            "description": "A group's members space (type org.atgrp.members), as at:space/<did>/org.atgrp.members/<skey>, at://<did>/space/org.atgrp.members/<skey> or ats://<did>/org.atgrp.members/<skey>. Passed to com.atproto.space.getDelegationToken unchanged. Not with aud or lxm."
+          },
+          "aud": {
+            "type": "string",
+            "maxLength": 2048,
+            "description": "The service-auth token's audience: a DID, optionally with a #service fragment. Needs lxm. Not with space."
+          },
+          "lxm": {
+            "type": "string",
+            "format": "nsid",
+            "description": "The one method the service-auth token is bound to: org.atgrp.requestJoin or org.atgrp.leaveGroup. Needs aud. Not with space."
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "token"
+          ],
+          "properties": {
+            "token": {
+              "type": "string",
+              "description": "The JWT the PDS minted: a delegation token for space, or a service-auth token for aud and lxm."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "Forbidden",
+          "description": "The caller is not the provisioner, or the provisioner's DID is not configured."
+        },
+        {
+          "name": "InvalidRequest",
+          "description": "Neither space nor aud and lxm were given, or both were, or space is not a members space, or aud is not a DID, or lxm is not one of the two allowed methods."
+        },
+        {
+          "name": "NotLinked",
+          "description": "HappyProto's account is not a linked repo on this instance, or HAPPYPROTO_DID is not configured. An operator links it under Linked Repos."
+        },
+        {
+          "name": "NeedsReauth",
+          "description": "The linked repo's session can't be refreshed. Someone holding HappyProto's account must authorize it again under Linked Repos."
+        },
+        {
+          "name": "Upstream",
+          "description": "The PDS refused or could not be reached, or the grant lacks a scope for this token. Ask again later; if it persists, check the grant's scopes."
+        }
+      ]
+    }
+  }
+}
