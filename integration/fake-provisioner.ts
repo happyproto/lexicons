@@ -366,7 +366,7 @@ function liveDomains(tenantId: string): Json[] {
 /**
  * The /v1/tenants/:id/domains routes, with the rulings T4 settled: 404
  * NotAvailable for non-staff while the flag is off, the plan's domainLimit
- * live domains per instance (staff unlimited), DELETE answering {operation} (null unless routing changed).
+ * live domains per instance, DELETE answering {operation} (null unless routing changed).
  */
 function domainsRoute(req: Request, parts: string[], body: Json, actor: string, staff: boolean): Response {
   if (!state.customDomains && !staff) {
@@ -425,7 +425,7 @@ function domainsRoute(req: Request, parts: string[], body: Json, actor: string, 
     if (live.some((d) => d.hostname === hostname)) {
       return error(409, "DomainExists", "this instance already has that domain");
     }
-    if (!staff && live.length >= state.domainLimit) {
+    if (live.length >= state.domainLimit) {
       return error(409, "DomainLimit", `this instance's plan allows ${state.domainLimit} custom domains`);
     }
     const token = crypto.randomUUID().replaceAll("-", "").slice(0, 26);
