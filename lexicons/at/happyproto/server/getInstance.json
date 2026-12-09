@@ -159,9 +159,18 @@
           "type": "string",
           "knownValues": [
             "billing",
-            "trialIdle"
+            "trialIdle",
+            "trialCap"
           ],
-          "description": "Why the provisioner stopped it, while it is stopped: billing, for a paused or held subscription; trialIdle, for a trial instance that had no traffic for a while."
+          "description": "Why the provisioner stopped it, while it is stopped: billing, for a paused or held subscription; trialIdle, for a trial instance that had no traffic for a while; trialCap, for a trial instance without a card that passed Hobby's records allowance (trialCapReason says which), which a card starts again."
+        },
+        "trialCapReason": {
+          "type": "string",
+          "knownValues": [
+            "live",
+            "backfill"
+          ],
+          "description": "While stoppedFor is trialCap: the allowance it passed this month, live or backfill records."
         }
       }
     },
