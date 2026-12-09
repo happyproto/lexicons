@@ -165,6 +165,18 @@ describe("internal.getSpaceTokens", () => {
     }
   });
 
+  it("reads the code only where the library puts it, not from the message after it", () => {
+    for (const text of [
+      "linked_repos: Plugin returned error: PDS_ERROR - upstream said NEEDS_REAUTH",
+      "linked_repos: Plugin returned error: PDS_ERROR - Plugin returned error: NOT_LINKED - nested",
+      "NEEDS_REAUTH",
+      "something NOT_LINKED happened",
+    ]) {
+      const { out } = run(`{ space = "${SPACE}" }`, { setup: `__raise = ${JSON.stringify(text)}` });
+      expect([text, out.error]).toEqual([text, "Upstream"]);
+    }
+  });
+
   it("answers Upstream when the PDS answers no token, and logs no token", () => {
     for (const answer of ["{}", `{ token = "" }`, "nil", `"text"`]) {
       const { out, log } = run(`{ space = "${SPACE}" }`, { setup: `__answer = ${answer}` });

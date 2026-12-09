@@ -215,7 +215,7 @@ describe("internal.getSpaceTokens", () => {
       await db.query(
         `INSERT INTO happyview_linked_repos (id, did, scopes, status, created_by, created_at)
          VALUES ($1, $2, $3, $4, 'integration', $5)`,
-        [GRANT, s.accounts.happyproto.did, "atproto space:org.atgrp.members?authority=*", status, new Date().toISOString()],
+        [GRANT, s.accounts.happyproto.did, "atproto space:org.atgrp.members?authority=*&action=read", status, new Date().toISOString()],
       );
     });
   }

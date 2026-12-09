@@ -315,7 +315,7 @@ built in, and `happyview.http`, `happyview.spaces`, `happyview.xrpc`,
 `happyview.jobs` and `happyview.linked_repos` are library plugins the instance
 must have installed. `internal.getSpaceTokens` calls the PDS as HappyProto's
 account through `happyview.linked_repos`, so that account must be linked
-under Linked Repos with `space:org.atgrp.members?authority=*`,
+under Linked Repos with `space:org.atgrp.members?authority=*&action=read`,
 `rpc:org.atgrp.requestJoin?aud=*` and `rpc:org.atgrp.leaveGroup?aud=*` among
 its grant's scopes.
 

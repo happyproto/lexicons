@@ -64,13 +64,20 @@ local function present(v)
 end
 
 --- The library raises its refusals as text carrying a code:
---- "... Plugin returned error: NEEDS_REAUTH - ...".
+--- "<label>: Plugin returned error: NEEDS_REAUTH - <message>". Only the code
+--- in that position counts: the message is the PDS's or the host's own text
+--- and may mention anything.
+local function refusal_code(err)
+  return err:match("Plugin returned error: ([%u_]+) %- ")
+end
+
 local function refusal(err, nsid)
   err = tostring(err)
-  if err:find("NEEDS_REAUTH", 1, true) then
+  local code = refusal_code(err)
+  if code == "NEEDS_REAUTH" then
     return failure("NeedsReauth", "HappyProto's linked repo needs authorizing again.")
   end
-  if err:find("NOT_LINKED", 1, true) then
+  if code == "NOT_LINKED" then
     return failure("NotLinked", "HappyProto's account is not a linked repo here.")
   end
   log.warn("could not mint a token as the linked repo", { method = nsid, error = err })
