@@ -311,8 +311,13 @@ and `ctx.env`, the script variables. Read both only inside functions: the file
 body runs once at load, before there is any caller.
 
 Libraries come from `require`: `internal.json` and `internal.logging` are
-built in, and `happyview.http`, `happyview.spaces`, `happyview.xrpc` and
-`happyview.jobs` are library plugins the instance must have installed.
+built in, and `happyview.http`, `happyview.spaces`, `happyview.xrpc`,
+`happyview.jobs` and `happyview.linked_repos` are library plugins the instance
+must have installed. `internal.getSpaceTokens` calls the PDS as HappyProto's
+account through `happyview.linked_repos`, so that account must be linked
+under Linked Repos with `space:org.atgrp.members?authority=*&action=read`,
+`rpc:org.atgrp.requestJoin?aud=*` and `rpc:org.atgrp.leaveGroup?aud=*` among
+its grant's scopes.
 
 ClickHouse is reached over `happyview.http`, not `happyview.db`: `db` reads
 HappyView's records, not arbitrary SQL. Credentials belong in encrypted

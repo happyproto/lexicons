@@ -2,7 +2,7 @@
  * at.happyproto.internal.* (HAP-463 phase 2) on a real HappyView v3, set up
  * as api.happyproto.at is: a linked-account service identity naming
  * HappyProto's account, and a `specific` service entry `#happyproto_internal`
- * listing only getOwnerContacts.
+ * listing only getOwnerContacts and getSpaceTokens.
  *
  * The provisioner signs its service-auth token as its own did:web. Here a
  * stand-in signs instead: the outsider account, whose PDS mints the token
@@ -11,12 +11,14 @@
  * aud, lxm and the service entry are checked, then the issuer's #atproto key.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import pg from "pg";
 import { provisioner } from "./fakes";
-import { sessionHeaders } from "./session";
+import { DB_URL, sessionHeaders } from "./session";
 import { HAPPYVIEW_URL, PDS_URL, setVariable, stack, type Account, type Stack } from "./setup";
 import { fails, ok } from "./xrpc";
 
 const METHOD = "at.happyproto.internal.getOwnerContacts";
+const TOKENS = "at.happyproto.internal.getSpaceTokens";
 const FRAGMENT = "#happyproto_internal";
 const SPACE = "at://did:plc:nobody/space/at.happyproto.preferences/self";
 
@@ -103,8 +105,8 @@ beforeAll(async () => {
     "make the entry specific",
   );
   await must(
-    await admin(`/service-entries/${entryId}/xrpcs`, { method: "POST", body: JSON.stringify({ lexicon_ids: [METHOD] }) }),
-    "list getOwnerContacts on the entry",
+    await admin(`/service-entries/${entryId}/xrpcs`, { method: "POST", body: JSON.stringify({ lexicon_ids: [METHOD, TOKENS] }) }),
+    "list the internal methods on the entry",
   );
   await setVariable(s.apiKey, "PROVISIONER_DID", s.accounts.outsider.did);
 }, 120_000);
@@ -174,5 +176,91 @@ describe("internal.getOwnerContacts", () => {
     const res = await asService(notProvisioner, [uri]);
     expect(res.status).toBe(400);
     expect((await res.json()).error).toBe("Forbidden");
+  });
+});
+
+/**
+ * internal.getSpaceTokens (HAP-694). The stack can't hold a live linked-repo
+ * OAuth session for HappyProto's account, so a minted token isn't checked
+ * here; the unit tests cover the call it makes. What is checked on a real
+ * HappyView: the same admission as getOwnerContacts, the method allowlist,
+ * and the two grant states the provisioner must tell apart from an outage.
+ */
+describe("internal.getSpaceTokens", () => {
+  const GROUP_SPACE = "at:space/did:plc:nobody/org.atgrp.members/self";
+  const GRANT = "hap694-integration-grant";
+
+  async function asProvisioner(params: Record<string, string>): Promise<Response> {
+    const token = await serviceToken(s.accounts.outsider, `${s.accounts.happyproto.did}${FRAGMENT}`, TOKENS);
+    const url = new URL(`/xrpc/${TOKENS}`, HAPPYVIEW_URL);
+    for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
+    return fetch(url, { headers: { authorization: `Bearer ${token}` } });
+  }
+
+  async function withDb<T>(f: (db: pg.Client) => Promise<T>): Promise<T> {
+    const db = new pg.Client(DB_URL);
+    await db.connect();
+    try {
+      return await f(db);
+    } finally {
+      await db.end();
+    }
+  }
+
+  // A grant for HappyProto's account whose session can't be refreshed: the
+  // state a refused refresh leaves it in.
+  async function seedGrant(status: string): Promise<void> {
+    await withDb(async (db) => {
+      await db.query("DELETE FROM happyview_linked_repos WHERE id = $1 OR did = $2", [GRANT, s.accounts.happyproto.did]);
+      await db.query(
+        `INSERT INTO happyview_linked_repos (id, did, scopes, status, created_by, created_at)
+         VALUES ($1, $2, $3, $4, 'integration', $5)`,
+        [GRANT, s.accounts.happyproto.did, "atproto space:org.atgrp.members?authority=*&action=read", status, new Date().toISOString()],
+      );
+    });
+  }
+
+  afterAll(async () => {
+    if (!s) return;
+    await withDb((db) => db.query("DELETE FROM happyview_linked_repos WHERE id = $1", [GRANT]));
+  });
+
+  test("refuses every signed-in account as Forbidden", async () => {
+    for (const who of ["happyproto", "staff", "customer"] as const) {
+      await fails(TOKENS, who, "Forbidden", { params: { space: GROUP_SPACE } });
+    }
+  });
+
+  test("refuses another service's token through the right entry as Forbidden", async () => {
+    const token = await serviceToken(s.accounts.customer, `${s.accounts.happyproto.did}${FRAGMENT}`, TOKENS);
+    const url = new URL(`/xrpc/${TOKENS}`, HAPPYVIEW_URL);
+    url.searchParams.set("space", GROUP_SPACE);
+    const res = await fetch(url, { headers: { authorization: `Bearer ${token}` } });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe("Forbidden");
+  });
+
+  test("refuses a method other than requestJoin and leaveGroup", async () => {
+    for (const lxm of ["org.atgrp.putRecord", "com.atproto.repo.createRecord"]) {
+      const res = await asProvisioner({ aud: "did:web:groups.example.com", lxm });
+      expect([lxm, res.status]).toEqual([lxm, 400]);
+      expect((await res.json()).error).toBe("InvalidRequest");
+    }
+  });
+
+  test("answers NotLinked when HappyProto's account has no grant", async () => {
+    await withDb((db) => db.query("DELETE FROM happyview_linked_repos WHERE did = $1", [s.accounts.happyproto.did]));
+    const res = await asProvisioner({ space: GROUP_SPACE });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe("NotLinked");
+  });
+
+  test("answers NeedsReauth when the grant needs authorizing again", async () => {
+    await seedGrant("needs_reauth");
+    for (const params of [{ space: GROUP_SPACE }, { aud: "did:web:groups.example.com", lxm: "org.atgrp.requestJoin" }]) {
+      const res = await asProvisioner(params);
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe("NeedsReauth");
+    }
   });
 });
