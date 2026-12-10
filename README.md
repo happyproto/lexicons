@@ -163,9 +163,15 @@ them, copies their bytes and serves them to HappyView and hpy.
 | `at.happyproto.registry.project` | `<name>` | the sidecar that makes the project a HappyView plugin: its plugin type, keywords, authors, security contacts, and a strongRef to its publication |
 | `site.standard.publication` | `<name>` | display name, description, link and icon |
 | `software.release.manifest` | TID | carries exactly one `at.happyproto.plugin.v1` artifact: the `.wasm` package and `manifest.json` as blobs, banner and screenshots, and the plugin's facts |
-| `software.release.version` | `<name>.<version>` | pins a manifest by CID; may link a `site.standard.document` changelog |
-| `software.release.channel` | `<name>.<channel>` | `latest`, `beta` or `alpha`, pinning a version by CID |
+| `software.release.version` | `<name>:<version>` | pins a manifest by CID; may link a `site.standard.document` changelog |
+| `software.release.channel` | `<name>:<channel>` | `latest`, `beta` or `alpha` (its `name`), pinning a version by CID |
 | `software.release.status` | TID | a lifecycle event about a version or the project |
+
+Versions and channels written between Oct 27 and Dec 10, 2026 are keyed
+`<name>.<version>` and `<name>.<channel>`, and are still read. A channel that
+already has a dot key is moved at that key. Channel records from before the
+published lexicon name the channel only in `channel`; the registry writes both
+`name` and `channel`, and reads either.
 
 Only a project with a valid sidecar is indexed: any other `software.release.*`
 record is skipped, and writes no state, queues no job and fetches nothing. A
@@ -215,6 +221,7 @@ release the registry would skip is refused before it is written.
 | `publishRelease` | the manifest, the changelog document, the version, and the channel `track` names. Called again after a failure part-way, it reuses what was written and finishes (`resumed`) |
 | `promoteRelease` | a new version on an existing version's manifest, and optionally moves a channel to it |
 | `putStatus` | a status about one of the caller's versions or their project |
+| `repairReleaseRecords` | `HAPPYPROTO_DID` only: gives each of its own channel records without a `name` one, copied from `channel`, and counts any other required field its records lack. `dryRun`, the default, writes nothing |
 | `retryVersion` | nothing: `HAPPYPROTO_DID` only, it queues the blob copy again; for a version deleted at its source the copy keeps any blob still fetchable but never makes it `available` |
 
 `putProject` and `publishRelease` take `validateOnly`.

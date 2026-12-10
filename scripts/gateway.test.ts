@@ -16,6 +16,7 @@ const PUBLISH = await generated("src/at/happyproto/registry/publishRelease.lua")
 const PROMOTE = await generated("src/at/happyproto/registry/promoteRelease.lua");
 const PUT_STATUS = await generated("src/at/happyproto/registry/putStatus.lua");
 const RETRY = await generated("src/at/happyproto/registry/retryVersion.lua");
+const REPAIR = await generated("src/at/happyproto/registry/repairReleaseRecords.lua");
 
 const DID = "did:plc:pub";
 const EVE = "did:plc:eve";
@@ -433,6 +434,17 @@ const RELEASE = (extra = "", art = SENT_ARTIFACT) =>
   `{ name = "probe", version = "1.1.0", track = "beta", artifact = ${art}, ${extra} }`;
 
 describe("publishRelease", () => {
+  it("moves a channel that already has a dot key at that key, and writes new ones at a colon key", () => {
+    const dot = at(DID, "software.release.channel", "probe.beta");
+    const r = call(PUBLISH, RELEASE(), {
+      setup: `put("${dot}", "bafybeta", { channel = "beta", project = "${PROJECT_URI}" })`,
+    });
+    const channel = writes(r.calls).at(-1);
+    expect(channel.uri).toBe(dot);
+    expect(channel.body.name).toBe("beta");
+    expect(r.out.version.uri).toBe(at(DID, "software.release.version", "probe:1.1.0"));
+  });
+
   it("writes the manifest, the changelog, the version and the channel, in that order", () => {
     const r = call(PUBLISH, RELEASE(`changelog = "# Fixed"`, artifact(`capabilities = { "library:call", "x" },`)));
     expect(order(r.calls)).toEqual([
@@ -460,7 +472,7 @@ describe("publishRelease", () => {
       },
     });
     expect(doc.body.publishedAt).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
-    expect(version.rkey).toBe("probe.1.1.0");
+    expect(version.rkey).toBe("probe:1.1.0");
     expect(version.body).toEqual({
       $type: "software.release.version",
       project: PROJECT_URI,
@@ -468,7 +480,7 @@ describe("publishRelease", () => {
       manifest: r.out.manifest,
       changelog: r.out.changelog.uri,
     });
-    expect(channel.uri).toBe(at(DID, "software.release.channel", "probe.beta"));
+    expect(channel.uri).toBe(at(DID, "software.release.channel", "probe:beta"));
     expect(channel.body).toEqual({
       $type: "software.release.channel",
       project: PROJECT_URI,
@@ -513,7 +525,7 @@ describe("publishRelease", () => {
     const second = r.calls.slice(r.calls.findIndex((c) => c.fn === "again"));
     expect(order(second)).toEqual(["put software.release.channel"]);
     expect(r.out.resumed).toBe(true);
-    expect(r.out.version.uri).toBe(at(DID, "software.release.version", "probe.1.1.0"));
+    expect(r.out.version.uri).toBe(at(DID, "software.release.version", "probe:1.1.0"));
     expect(r.out.manifest.cid).toBe("bafysoftware.release.manifest1");
   });
 
@@ -525,8 +537,8 @@ describe("publishRelease", () => {
     expect(r.out.resumed).toBe(true);
     expect(r.out.manifest.cid).toBe("bafysoftware.release.manifest1");
     expect(r.out.changelog).toEqual({ uri: at(DID, "site.standard.document", "tid-2"), cid: "bafysite.standard.document2" });
-    expect(r.out.version.uri).toBe(at(DID, "software.release.version", "probe.1.1.0"));
-    expect(r.out.channel.uri).toBe(at(DID, "software.release.channel", "probe.beta"));
+    expect(r.out.version.uri).toBe(at(DID, "software.release.version", "probe:1.1.0"));
+    expect(r.out.channel.uri).toBe(at(DID, "software.release.channel", "probe:beta"));
   });
 
   it("leaves the caller's artifact as it was sent", () => {
@@ -643,7 +655,7 @@ describe("promoteRelease", () => {
       "put software.release.channel",
     ]);
     const version = writes(r.calls)[1];
-    expect(version.rkey).toBe("probe.1.0.1");
+    expect(version.rkey).toBe("probe:1.0.1");
     expect(version.body).toEqual({
       $type: "software.release.version",
       project: PROJECT_URI,
@@ -655,7 +667,7 @@ describe("promoteRelease", () => {
     expect(writes(r.calls)[2].body.version).toEqual(r.out.version);
     expect(writes(r.calls)[2].body.channel).toBe("latest");
     expect(writes(r.calls)[2].body.name).toBe("latest");
-    expect(r.out.channel.uri).toBe(at(DID, "software.release.channel", "probe.latest"));
+    expect(r.out.channel.uri).toBe(at(DID, "software.release.channel", "probe:latest"));
   });
 
   it("moves no channel without a track", () => {
@@ -695,8 +707,8 @@ describe("promoteRelease", () => {
     expect(r.first.error).toBe("Upstream");
     expect(r.out.resumed).toBe(true);
     expect(r.out.changelog).toEqual({ uri: at(DID, "site.standard.document", "tid-1"), cid: "bafysite.standard.document1" });
-    expect(r.out.version.uri).toBe(at(DID, "software.release.version", "probe.1.0.1"));
-    expect(r.out.channel.uri).toBe(at(DID, "software.release.channel", "probe.latest"));
+    expect(r.out.version.uri).toBe(at(DID, "software.release.version", "probe:1.0.1"));
+    expect(r.out.channel.uri).toBe(at(DID, "software.release.channel", "probe:latest"));
     const fresh = call(PROMOTE, PROMOTE_INPUT());
     expect(fresh.out.resumed).toBeUndefined();
   });
@@ -723,7 +735,7 @@ describe("promoteRelease", () => {
     expect(r.first.error).toBe("Upstream");
     const second = r.calls.slice(r.calls.findIndex((c) => c.fn === "again"));
     expect(order(second)).toEqual(["put software.release.channel"]);
-    expect(r.out.version.uri).toBe(at(DID, "software.release.version", "probe.1.0.1"));
+    expect(r.out.version.uri).toBe(at(DID, "software.release.version", "probe:1.0.1"));
   });
 
   it("refuses NotInstallable when moving a channel while the project is unavailable", () => {
@@ -921,3 +933,61 @@ describe("retryVersion for a project with no sidecar", () => {
     expect(jobs(r.calls)).toEqual([]);
   });
 });
+
+describe("repairReleaseRecords", () => {
+  const HP_CTX = ctxFor(HP);
+  const hpAt = (collection: string, rkey: string) => at(HP, collection, rkey);
+  const SEED = `
+put("${hpAt("software.release.project", "lua")}", "bafyp", { name = "lua" })
+put("${hpAt("software.release.version", "lua.1.0.0")}", "bafyv1", { project = "p", version = "1.0.0", manifest = { uri = "m", cid = "c" } })
+put("${hpAt("software.release.version", "lua.1.1.0")}", "bafyv2", { project = "p", version = "1.1.0" })
+put("${hpAt("software.release.channel", "lua.beta")}", "bafybeta", { ["$type"] = "software.release.channel", project = "p", channel = "beta", version = { uri = "v", cid = "c" } })
+put("${hpAt("software.release.channel", "lua:latest")}", "bafylatest", { project = "p", name = "latest", channel = "latest", version = { uri = "v", cid = "c" } })
+`;
+
+  it("is only for the registry's own account", () => {
+    const r = call(REPAIR, `{ dryRun = false }`, { setup: SEED });
+    expect(r.out.error).toBe("Forbidden");
+    expect(writes(r.calls)).toEqual([]);
+  });
+
+  it("counts by default and writes nothing", () => {
+    const r = call(REPAIR, `{}`, { ctx: HP_CTX, setup: SEED });
+    expect(writes(r.calls)).toEqual([]);
+    expect(r.out.dryRun).toBe(true);
+    expect(r.out.channelsNamed).toBe(1);
+    expect(r.out.channelsFailed).toBe(0);
+    expect(r.out.records).toContainEqual({ collection: "software.release.channel", count: 2 });
+    expect(r.out.records).toContainEqual({ collection: "software.release.version", count: 2 });
+    expect(r.out.gaps).toEqual([{ collection: "software.release.version", field: "manifest", count: 1 }]);
+  });
+
+  it("names each unnamed channel at its own key, against its current CID, and leaves the rest", () => {
+    const r = call(REPAIR, `{ dryRun = false }`, { ctx: HP_CTX, setup: SEED });
+    expect(r.out.dryRun).toBe(false);
+    expect(r.out.channelsNamed).toBe(1);
+    const [put] = writes(r.calls);
+    expect(writes(r.calls)).toHaveLength(1);
+    expect(put.uri).toBe(hpAt("software.release.channel", "lua.beta"));
+    expect(put.opts.swap_cid).toBe("bafybeta");
+    expect(put.body).toEqual({
+      $type: "software.release.channel",
+      project: "p",
+      channel: "beta",
+      name: "beta",
+      version: { uri: "v", cid: "c" },
+    });
+    // The gap it cannot fill is still reported.
+    expect(r.out.gaps).toEqual([{ collection: "software.release.version", field: "manifest", count: 1 }]);
+  });
+
+  it("counts a failed write and carries on", () => {
+    const r = call(REPAIR, `{ dryRun = false }`, {
+      ctx: HP_CTX,
+      setup: SEED + `__fail["software.release.channel"] = "the PDS is down"`,
+    });
+    expect(r.out.channelsNamed).toBe(0);
+    expect(r.out.channelsFailed).toBe(1);
+  });
+});
+

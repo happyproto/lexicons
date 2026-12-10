@@ -30,7 +30,7 @@ function handle(input, ctx)
   local did, uri, r = input.did, input.uri, input.record
   local name, version = split_rkey(input.rkey)
   if not name or not is_release_version(version) then
-    log.info("registry: version key is not <name>.<version>", { did = did, rkey = input.rkey })
+    log.info("registry: version key is not <name>:<version>", { did = did, rkey = input.rkey })
     return nil
   end
 

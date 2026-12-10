@@ -2058,26 +2058,38 @@ local function is_channel_name(s)
   return is_project_name(s)
 end
 
---- `<name>.<rest>` split at the first dot, with a valid name, or nil. A name
---- has no dots and a version may, so the first dot is the only boundary. The
---- rest is left to the caller, which knows whether it is a version or a
---- channel. A key from before the dot scheme (`<name>:<rest>`) has no valid
---- name before its first dot, so it does not split.
+--- A version or channel key split into its project name and the rest, or
+--- nil. software.release keys are `<name>:<rest>`, with exactly one colon.
+--- Records written between Oct 27 and Dec 10, 2026 used `<name>.<rest>`,
+--- split at the first dot (a name has no dots and a version may), and are
+--- still read.
 local function split_rkey(rkey)
   if type(rkey) ~= "string" then return nil end
-  local name, rest = rkey:match("^([^.]+)%.(.+)$")
+  local name, rest = rkey:match("^([^:]+):([^:]+)$")
+  if not name then name, rest = rkey:match("^([^.:]+)%.([^:]+)$") end
   if not name or not is_project_name(name) then return nil end
   return name, rest
 end
 
---- The record key of a version or channel of project `name`.
+--- The record key a new version or channel of project `name` is written at.
 local function release_rkey(name, rest)
-  return name .. "." .. rest
+  return name .. ":" .. rest
 end
 
 local function uri_of(did, collection, rkey)
   return "at://" .. did .. "/" .. collection .. "/" .. rkey
 end
+
+--- The stored row of version or channel `rest` of project `name`, under
+--- either key scheme, or nil. The colon key wins when both exist; the dot
+--- key is the one records had between Oct 27 and Dec 10, 2026.
+local function release_row(did, collection, name, rest)
+  local db = require("happyview.db")
+  return db.get(uri_of(did, collection, release_rkey(name, rest)))
+    or db.get(uri_of(did, collection, name .. "." .. rest))
+end
+
+
 
 --- The key of a version's VERSION_STATE row. The publisher's DID leads,
 --- because a name and version are unique only within one repo.
@@ -3124,12 +3136,14 @@ local function index_version(our_did, did, uri, name, version, r)
   end
 end
 
---- A software.release.channel `<name>.<channel>` of `did`: naming its own
---- project, and pinning by CID a stored version of that project.
+--- A software.release.channel `<name>:<channel>` (or `<name>.<channel>`) of
+--- `did`: naming its own project, and pinning by CID a stored version of that
+--- project. The published lexicon names the channel `name`; records from
+--- before it name it `channel`.
 local function channel_record_problem(our_did, did, name, channel, r)
   local db = require("happyview.db")
   if not name or not is_channel_name(channel) or type(r) ~= "table"
-    or r.channel ~= channel or r.project ~= uri_of(did, PROJECT, name) then
+    or (r.name or r.channel) ~= channel or r.project ~= uri_of(did, PROJECT, name) then
     return "the channel does not match its key"
   end
   if not live_sidecar(our_did, did, name) then return "the channel's project has no plugin sidecar" end
@@ -3314,7 +3328,8 @@ end
 --- Whether a channel may point at a version of the caller's project: the
 --- version's lifecycle from its own statuses and the project's.
 local function release_lifecycle(did, name, version)
-  local own = version and statuses_about(did, uri_of(did, VERSION, release_rkey(name, version))) or {}
+  local row = version and release_row(did, VERSION, name, version)
+  local own = row and statuses_about(did, row.uri) or {}
   return lifecycle(own, statuses_about(did, uri_of(did, PROJECT, name)))
 end
 
@@ -3427,8 +3442,8 @@ end
 local function version_view(our_did, did, name, version, opts)
   opts = opts or {}
   local db = require("happyview.db")
-  local uri = uri_of(did, VERSION, release_rkey(name, version))
-  local row = db.get(uri)
+  local row = release_row(did, VERSION, name, version)
+  local uri = row and row.uri
   local state = version_state(our_did, did, name, version)
   if not row or type(row.record) ~= "table" or not state then return nil end
   local manifest = type(state.manifestUri) == "string" and db.get(state.manifestUri) or nil
@@ -3531,7 +3546,9 @@ local function project_view(our_did, did, name, handle)
     -- Keyed by the record key, as resolveChannel looks a channel up; a record
     -- whose own channel disagrees with its key is not answered as either.
     local channel_project, channel = split_rkey(row.rkey)
-    local ref = type(r) == "table" and channel_project == name and r.channel == channel and r.version
+    local ref = type(r) == "table" and channel_project == name and (r.name or r.channel) == channel and r.version
+    -- A channel under both key schemes is answered from its colon key.
+    if ref and channels[channel] and not row.rkey:find(":", 1, true) then ref = nil end
     local version_did, collection, rkey
     if type(ref) == "table" then version_did, collection, rkey = parse_uri(ref.uri) end
     local version_name, version = split_rkey(rkey)
