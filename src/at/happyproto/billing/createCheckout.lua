@@ -6,8 +6,8 @@
 -- The provisioner builds the Checkout, including where Stripe sends the
 -- caller back to (the dashboard's own address, from its configuration), so
 -- nothing the caller sends sets the return. Without withCard, an account
--- that hasn't had a trial gets one without a card; withCard takes a card now
--- and skips the trial pool. Whether the account gets the closed beta's later
+-- that hasn't had a trial gets one without a card, on Hobby, so it may leave
+-- plan out; withCard takes a card now and skips the trial pool. Whether the account gets the closed beta's later
 -- start is the provisioner's call, from the account, never an input.
 
 -- @prelude gate, validate, provisioner, billing
@@ -18,8 +18,8 @@ function handle(input, ctx)
   if not is_uuid(input.idempotencyKey) then
     return failure("InvalidRequest", "idempotencyKey must be a UUID.")
   end
-  if type(input.plan) ~= "string" or input.plan == "" or #input.plan > 64 then
-    return failure("InvalidRequest", "plan is required.")
+  if input.plan ~= nil and (type(input.plan) ~= "string" or input.plan == "" or #input.plan > 64) then
+    return failure("InvalidRequest", "plan must be 1 to 64 characters.")
   end
   if input.withCard ~= nil and type(input.withCard) ~= "boolean" then
     return failure("InvalidRequest", "withCard must be true or false.")

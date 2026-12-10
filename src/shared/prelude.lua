@@ -558,6 +558,9 @@ billing.ERRORS = {
   CardRequired = "A trial without a card covers one instance. Add a card for more.",
   BillingHold = "This account is on hold until its card is added or fixed.",
   TrialPoolFull = "Every trial place without a card is taken. Add a card to start now.",
+  PlanNeedsCard = "A free trial is on Hobby. Add a card to choose another plan.",
+  PlanRequired = "Choose a plan.",
+  TrialCapReached = "This project passed the free trial's allowance. Add a card to start it again.",
   CheckoutNotComplete = "Stripe hasn't finished this Checkout yet. Try again shortly.",
   CheckoutExpired = "This Checkout expired. Start another.",
   NoBillingAccount = "This account has no billing account yet. Start a Checkout first.",
@@ -1087,11 +1090,14 @@ end
 --- servedPlan is the provisioner's resource_plan_id: the plan whose resources
 --- the tenant runs on while it differs from the plan it is billed for (a
 --- trial without a card runs at Hobby's). stoppedFor is why the provisioner
---- stopped it, while it is stopped: billing (stopped_by_billing) or trialIdle
---- (stopped_by_trial_idle). An owner's own stop isn't reported.
+--- stopped it, while it is stopped: trialCap (trial_capped_at: a trial
+--- without a card passed Hobby's records allowance, trialCapReason saying
+--- which), billing (stopped_by_billing) or trialIdle (stopped_by_trial_idle).
+--- An owner's own stop isn't reported.
 local function public_instance(t, op)
   local served = label_or_nil(t.resource_plan_id)
   local stopped = t.desired_state == "stopped"
+  local capped = type(t.trial_capped_at) == "string"
   return {
     id = t.id,
     slug = t.slug,
@@ -1105,8 +1111,10 @@ local function public_instance(t, op)
     operation = public_operation(op),
     servedPlan = served ~= t.plan_id and served or nil,
     waitingForRoom = t.clamp_waiting_for_room == true or nil,
-    stoppedFor = stopped and (t.stopped_by_billing == true and "billing"
+    stoppedFor = stopped and (capped and "trialCap"
+      or t.stopped_by_billing == true and "billing"
       or t.stopped_by_trial_idle == true and "trialIdle") or nil,
+    trialCapReason = stopped and capped and label_or_nil(t.trial_cap_reason) or nil,
   }
 end
 

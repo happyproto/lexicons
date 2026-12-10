@@ -144,6 +144,11 @@ describe("billing.createCheckout", () => {
     expect(bodyOf(calls.find((c) => c.fn === "post"))).toEqual({ plan: "pro", with_card: true });
   });
 
+  it("a free trial may leave the plan out: it is on Hobby", () => {
+    const { calls } = run("billing/createCheckout", `{ idempotencyKey = "${KEY}" }`, checkout);
+    expect(bodyOf(calls.find((c) => c.fn === "post"))).toEqual({ with_card: false });
+  });
+
   it("refuses a bad plan, code, withCard or key before asking the provisioner", () => {
     for (const bad of [
       `{ plan = "", idempotencyKey = "${KEY}" }`,
@@ -195,6 +200,8 @@ describe("billing.createCheckout", () => {
       [400, "CodeUsed"],
       [400, "CodeExpired"],
       [409, "TrialPoolFull"],
+      [409, "PlanNeedsCard"],
+      [400, "PlanRequired"],
       [503, "BillingUnavailable"],
       [409, "ClosedBetaNotBilling"],
     ] as const) {
@@ -412,6 +419,16 @@ describe("the instance shape", () => {
     expect(out.instance).toMatchObject({ plan: "pro", servedPlan: "small", stoppedFor: "trialIdle", waitingForRoom: true });
   });
 
+  it("reports a trial stopped at its allowance, and which one", () => {
+    const { out } = run("server/getInstance", `{ id = "${ID}" }`, {
+      [`/v1/tenants/${ID}`]: {
+        status: 200,
+        body: tenant(`, resource_plan_id = "hobby", plan_id = "hobby", stopped_by_billing = true, trial_capped_at = "2026-12-09T20:00:00Z", trial_cap_reason = "backfill"`),
+      },
+    });
+    expect(out.instance).toMatchObject({ stoppedFor: "trialCap", trialCapReason: "backfill" });
+  });
+
   it("reports stoppedFor only while the instance is stopped", () => {
     const { out } = run("server/getInstance", `{ id = "${ID}" }`, {
       [`/v1/tenants/${ID}`]: {
@@ -445,6 +462,29 @@ describe("billing refusals on instance changes", () => {
       });
       expect(out.error).toBe(code);
     }
+  });
+
+  it("a start of a trial stopped at its allowance needs a card", () => {
+    const { out } = run("server/startInstance", `{ id = "${ID}", idempotencyKey = "${KEY}" }`, {
+      [`/v1/tenants/${ID}`]: {
+        status: 200,
+        body: `{ tenant = { id = "${ID}", owner_did = "did:plc:alice" } }`,
+      },
+      [`/v1/tenants/${ID}/start`]: { status: 402, body: refusal("TrialCapReached") },
+    });
+    expect(out.error).toBe("TrialCapReached");
+  });
+
+  it("a free trial's create and plan change need a card for a plan other than Hobby", () => {
+    const create = run("server/createInstance", `{ slug = "my-app", plan = "pro", idempotencyKey = "${KEY}" }`, {
+      "/v1/tenants": { status: 409, body: refusal("PlanNeedsCard") },
+    });
+    expect(create.out.error).toBe("PlanNeedsCard");
+    const update = run("server/updateInstance", `{ id = "${ID}", plan = "pro", idempotencyKey = "${KEY}" }`, {
+      [`patch /v1/tenants/${ID}`]: { status: 409, body: refusal("PlanNeedsCard") },
+      [`get /v1/tenants/${ID}`]: { status: 200, body: `{ tenant = { id = "${ID}", owner_did = "did:plc:alice" } }` },
+    });
+    expect(update.out.error).toBe("PlanNeedsCard");
   });
 
   it("a start after a trial's idle stop can find the pool full", () => {
