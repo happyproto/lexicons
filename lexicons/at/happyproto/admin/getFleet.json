@@ -266,7 +266,8 @@
           "description": "Average over the hour's running time."
         },
         "seats": {
-          "type": "integer"
+          "type": "integer",
+          "description": "Operators: the instance's HappyView admins, the super user included. A usage count, not a plan limit."
         },
         "apiClients": {
           "type": "integer"

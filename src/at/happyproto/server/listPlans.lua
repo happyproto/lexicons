@@ -39,7 +39,6 @@ function handle(input, ctx)
       includedLiveRecords = whole(p.included_live_records),
       includedBackfillRecords = whole(p.included_backfill_records),
       -- The plan row's own limits (limit_*), never hard-coded here.
-      seats = whole(p.limit_seats),
       logRetentionDays = whole(p.limit_log_retention_days),
       -- Processing: the hook workers the plan's CPU derives, and its job workers.
       hookWorkers = whole(p.hook_workers),

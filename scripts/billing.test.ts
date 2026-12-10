@@ -537,7 +537,6 @@ describe("server.listPlans", () => {
         currency: "usd",
         includedLiveRecords: 25000000,
         includedBackfillRecords: 250000000,
-        seats: 5,
         logRetentionDays: 7,
         hookWorkers: 4,
         jobWorkers: 2,
