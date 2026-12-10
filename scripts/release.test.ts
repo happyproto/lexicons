@@ -107,7 +107,7 @@ describe("record keys and uris", () => {
       .toEqual([true, true, true, true]);
   });
   it("builds a key from a name and a rest", async () => {
-    expect(await lua(`return release_rkey("happyview-lua", "1.2.0")`)).toBe("happyview-lua:1.2.0");
+    expect(await lua(`return release.key("happyview-lua", "1.2.0")`)).toBe("happyview-lua:1.2.0");
   });
   it("builds and parses an at-uri", async () => {
     expect(await lua(`return uri_of("${DID}", PROJECT, "x")`)).toBe(`at://${DID}/software.release.project/x`);

@@ -2153,8 +2153,12 @@ local function split_rkey(rkey)
   return name, rest
 end
 
+--- Keys and rows of versions and channels, kept in one table because the
+--- prelude's main chunk is near Lua's limit of 200 locals.
+local release = {}
+
 --- The record key a new version or channel of project `name` is written at.
-local function release_rkey(name, rest)
+function release.key(name, rest)
   return name .. ":" .. rest
 end
 
@@ -2165,9 +2169,9 @@ end
 --- The stored row of version or channel `rest` of project `name`, under
 --- either key scheme, or nil. The colon key wins when both exist; the dot
 --- key is the one records had between Oct 27 and Dec 10, 2026.
-local function release_row(did, collection, name, rest)
+function release.row(did, collection, name, rest)
   local db = require("happyview.db")
-  return db.get(uri_of(did, collection, release_rkey(name, rest)))
+  return db.get(uri_of(did, collection, release.key(name, rest)))
     or db.get(uri_of(did, collection, name .. "." .. rest))
 end
 
@@ -3410,7 +3414,7 @@ end
 --- Whether a channel may point at a version of the caller's project: the
 --- version's lifecycle from its own statuses and the project's.
 local function release_lifecycle(did, name, version)
-  local row = version and release_row(did, VERSION, name, version)
+  local row = version and release.row(did, VERSION, name, version)
   local own = row and statuses_about(did, row.uri) or {}
   return lifecycle(own, statuses_about(did, uri_of(did, PROJECT, name)))
 end
@@ -3524,7 +3528,7 @@ end
 local function version_view(our_did, did, name, version, opts)
   opts = opts or {}
   local db = require("happyview.db")
-  local row = release_row(did, VERSION, name, version)
+  local row = release.row(did, VERSION, name, version)
   local uri = row and row.uri
   local state = version_state(our_did, did, name, version)
   if not row or type(row.record) ~= "table" or not state then return nil end

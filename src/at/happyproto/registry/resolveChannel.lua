@@ -18,7 +18,7 @@ function handle(input, ctx)
 
   local did, name, channel = input.did, input.name, input.channel
   local row = is_did(did) and is_project_name(name) and is_channel_name(channel)
-    and release_row(did, CHANNEL, name, channel) or nil
+    and release.row(did, CHANNEL, name, channel) or nil
   -- A record whose own channel disagrees with its key is no channel, as
   -- getProject leaves it out too, and nor is one the publisher deleted.
   if not row or type(row.record) ~= "table" or (row.record.name or row.record.channel) ~= channel
