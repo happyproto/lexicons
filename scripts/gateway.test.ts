@@ -473,6 +473,7 @@ describe("publishRelease", () => {
       $type: "software.release.channel",
       project: PROJECT_URI,
       channel: "beta",
+      name: "beta",
       version: r.out.version,
     });
     expect(r.out.valid).toBe(true);
@@ -652,6 +653,8 @@ describe("promoteRelease", () => {
     });
     expect(writes(r.calls)[0].body.path).toBe("/changelog/1.0.1");
     expect(writes(r.calls)[2].body.version).toEqual(r.out.version);
+    expect(writes(r.calls)[2].body.channel).toBe("latest");
+    expect(writes(r.calls)[2].body.name).toBe("latest");
     expect(r.out.channel.uri).toBe(at(DID, "software.release.channel", "probe.latest"));
   });
 

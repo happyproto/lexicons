@@ -178,6 +178,9 @@ function handle(input, ctx)
     ["$type"] = CHANNEL,
     project = project_uri,
     channel = track,
+    -- software.release.channel names it `name`; `channel` is what
+    -- this registry's readers and older records use, so both are written.
+    name = track,
     version = { uri = out.version.uri, cid = out.version.cid },
   }, {})
   if not out.channel then return refused("channel", err) end

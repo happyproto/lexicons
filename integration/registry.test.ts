@@ -347,7 +347,7 @@ describe("the registry indexes a software.release plugin end to end", () => {
 
     versionRecord = { project: projectUri(), version: "1.0.0", manifest, changelog: document.uri };
     version = await publish(publisher, VERSION, versionRecord, `${NAME}.1.0.0`);
-    await publish(publisher, CHANNEL, { project: projectUri(), channel: "latest", version }, `${NAME}.latest`);
+    await publish(publisher, CHANNEL, { project: projectUri(), channel: "latest", name: "latest", version }, `${NAME}.latest`);
 
     // The blob sizes and the banner's sides reach the indexer through the
     // host's JSON bridge, so there being a version at all says they passed
