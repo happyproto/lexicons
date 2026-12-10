@@ -6,7 +6,8 @@
 -- closing over it. `authority` implies `validate`; `gate` implies `failure`,
 -- `access`, `validate` and `authority`; `clickhouse` implies `json`, `failure`
 -- and `urlencode`; `provisioner` implies `json` and `failure`; `billing`
--- implies `json`, `failure` and `provisioner`;
+-- implies `json`, `failure` and `provisioner`; `members` implies `json`,
+-- `failure`, `provisioner`, `urlencode`, `gate` and the gate's own;
 -- `instance` implies `json`; `keys` implies `json`, `failure`, `provisioner`
 -- and `instance`; `metrics` implies `json`, `failure`, `provisioner` and
 -- `urlencode`; `jobs` implies `failure`; `release` implies
@@ -535,6 +536,87 @@ local function management_ticket(ctx, id, assertion)
     return nil, failure(body.error, type(body.message) == "string" and body.message or "No ticket can be issued.")
   end
   return nil, provisioner_failure(status, body)
+end
+-- @endblock
+
+-- @block members
+-- Project members (HAP-746): someone the customer gate doesn't admit, but who
+-- is on an instance's team (one of its HappyView users), may list and open
+-- those instances and get a management ticket for them, and nothing else.
+-- The provisioner keeps each team as its owner's dashboard last reported it.
+-- Replaced by group roles in orgs Phase 1.
+--
+-- One table, as `billing` is, to stay under Lua's 200 locals.
+local members = {}
+
+--- What the caller may do with projects, as getProfile's projectAccess.
+members.ACCESS = { full = "full", membersOnly = "membersOnly", none = "none" }
+
+--- The header that tells the provisioner the caller passed members.gate_invited.
+members.INVITED_HEADERS = { ["X-Actor-Access"] = "full" }
+
+--- The live instances whose team includes the caller, as GET /v1/tenants
+--- answers them, or nil and a failure table.
+function members.tenants(ctx)
+  local status, body = provisioner(ctx, "GET", "/v1/tenants?member_did=" .. url_encode(ctx.caller_did))
+  if status ~= 200 or type(body) ~= "table" or type(body.tenants) ~= "table" then
+    return nil, provisioner_failure(status, body)
+  end
+  return body.tenants
+end
+
+--- The caller's members.ACCESS: `full` when the customer gate admits them,
+--- `membersOnly` when it doesn't but they're on an instance's team, `none`
+--- otherwise. A second value for anything but `full`: the customer gate's
+--- refusal, or the failure that kept the teams from being read, in which case
+--- the access is nil. Only a caller the gate refuses costs a provisioner call.
+function members.access(ctx)
+  local refused = gate_customer(ctx)
+  if not refused then return members.ACCESS.full end
+  if refused.error == "AuthRequired" then return nil, refused end
+  local tenants, failed = members.tenants(ctx)
+  if not tenants then return nil, failed end
+  if #tenants > 0 then return members.ACCESS.membersOnly, refused end
+  return members.ACCESS.none, refused
+end
+
+--- nil and the caller's members.ACCESS when they may open instances they're
+--- on the team of (and their own, with `full`), else a failure table.
+function members.gate(ctx)
+  local access, refused = members.access(ctx)
+  if access == members.ACCESS.full or access == members.ACCESS.membersOnly then return nil, access end
+  return refused
+end
+
+--- nil when the caller may start something that needs a beta invite (an
+--- instance, its trial, a Checkout), else a failure table. A member gets
+--- InviteRequired rather than the customer gate's refusal.
+function members.gate_invited(ctx)
+  local access, refused = members.access(ctx)
+  if access == members.ACCESS.full then return nil end
+  if access == members.ACCESS.membersOnly then
+    return failure("InviteRequired", "Creating projects needs a beta invite.")
+  end
+  return refused
+end
+
+--- A live instance whose team the caller is on, or, with `full` access, one
+--- they own, as GET /v1/tenants/:id answers it, or nil and a failure table:
+--- `owned_tenant` for the reads a member may make. The second value is the
+--- caller's role, `owner` or `member`. Staff are answered for any instance,
+--- so the role is checked here: anything else is NotFound, like an instance
+--- that doesn't exist.
+function members.tenant(ctx, id, access)
+  local status, body = provisioner(ctx, "GET", "/v1/tenants/" .. id)
+  if status ~= 200 or type(body) ~= "table" or type(body.tenant) ~= "table" then
+    return nil, provisioner_failure(status, body)
+  end
+  local deleted = type(body.tenant.deleted_at) == "string"
+  local own = access == members.ACCESS.full and body.tenant.owner_did == ctx.caller_did
+  if deleted or not (own or body.role == "member") then
+    return nil, failure("NotFound", "instance not found")
+  end
+  return body, own and "owner" or "member"
 end
 -- @endblock
 

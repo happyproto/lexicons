@@ -14,7 +14,7 @@
 -- whose long-lived sessions never sign in fresh. Best-effort: it never fails
 -- the acceptance, and changes nothing in the reply.
 --
--- Customers and staff only, either gate admitting; each fails closed.
+-- Customers, project members and staff only; each check fails closed.
 --
 -- While signup is open (the `signup` prelude block) the customer gate admits
 -- anyone signed in, and for someone who isn't a member of the customers
@@ -22,7 +22,7 @@
 -- provisioner's signup route, which may refuse (closed, suspended, or past
 -- its breaker) and puts a new account in the open beta cohort.
 
--- @prelude gate, validate, provisioner, preferences
+-- @prelude gate, validate, provisioner, members, preferences
 
 function handle(input, ctx)
   if not ctx.caller_did or ctx.caller_did == "" then
@@ -35,8 +35,9 @@ function handle(input, ctx)
     or type(input.text) ~= "string" then
     return failure("InvalidRequest", "termsVersion, textVersion and text are required.")
   end
-  if gate_customer(ctx) ~= nil and gate_admin(ctx) ~= nil then
-    return failure("Forbidden", "Only customers and staff accept the beta terms.")
+  local access = members.access(ctx)
+  if access ~= members.ACCESS.full and access ~= members.ACCESS.membersOnly and gate_admin(ctx) ~= nil then
+    return failure("Forbidden", "Only customers, project members and staff accept the beta terms.")
   end
 
   local staff_refusal = gate_admin(ctx)

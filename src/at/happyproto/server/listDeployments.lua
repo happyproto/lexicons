@@ -1,22 +1,22 @@
 -- at.happyproto.server.listDeployments
 --
--- The changes made to one of the caller's instances, newest first, a page at
--- a time. Customers only.
+-- The changes made to one of the caller's instances, or one whose team they're
+-- on, newest first, a page at a time. Customers and project members.
 --
 -- Each is a provisioner operation. isDeployment marks the ones that started
 -- the instance's container; the rest (stop, delete, a domain change) are
 -- events in the same history.
 --
--- Ownership is checked here with owned_tenant first: the provisioner answers
--- staff with ANY tenant's operations.
+-- Ownership or membership is checked here with members.tenant first: the
+-- provisioner answers staff with ANY tenant's operations.
 
--- @prelude gate, validate, provisioner, deployments
+-- @prelude gate, validate, provisioner, members, deployments
 
 local DEFAULT_LIMIT = 20
 local MAX_LIMIT = 100
 
 function handle(input, ctx)
-  local refused = gate_customer(ctx)
+  local refused, access = members.gate(ctx)
   if refused then return refused end
 
   local id = input.id
@@ -37,7 +37,7 @@ function handle(input, ctx)
     return failure("InvalidRequest", "cursor must be one this method returned.")
   end
 
-  local found, missing = owned_tenant(ctx, id)
+  local found, missing = members.tenant(ctx, id, access)
   if not found then return missing end
 
   -- Safe in the query: is_uuid admits only hex digits and hyphens.

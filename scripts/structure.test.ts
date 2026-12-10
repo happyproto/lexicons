@@ -172,8 +172,21 @@ const UNGATED_DIRS: Record<string, string> = {
   preferences: "record indexers that store nothing",
 };
 
-type Gate = "gate_admin" | "gate_customer" | "gate_owner" | "gate_provisioner";
-const GATES: Gate[] = ["gate_admin", "gate_customer", "gate_owner", "gate_provisioner"];
+type Gate =
+  | "gate_admin"
+  | "gate_customer"
+  | "gate_owner"
+  | "gate_provisioner"
+  | "members.gate"
+  | "members.gate_invited";
+const GATES: Gate[] = [
+  "gate_admin",
+  "gate_customer",
+  "gate_owner",
+  "gate_provisioner",
+  "members.gate",
+  "members.gate_invited",
+];
 
 /**
  * Scripts that open with a gate other than their directory's, each for a
@@ -187,6 +200,16 @@ const GATE_EXCEPTIONS: Record<string, Gate> = {
   // The actor directory has no gate of its own (each script there decides
   // for itself); this one is plainly a customer's.
   "at/happyproto/actor/leaveCapacityQueue": "gate_customer",
+  // Customers, and project members for the instances whose team they're on
+  // (HAP-746). members.gate opens with the customer gate.
+  "at/happyproto/server/listInstances": "members.gate",
+  "at/happyproto/server/getInstance": "members.gate",
+  "at/happyproto/server/listDeployments": "members.gate",
+  "at/happyproto/server/getDeployment": "members.gate",
+  "at/happyproto/server/getManagementTicket": "members.gate",
+  // Customers only, with InviteRequired for a project member.
+  "at/happyproto/server/createInstance": "members.gate_invited",
+  "at/happyproto/billing/createCheckout": "members.gate_invited",
 };
 
 /** Directory under at/happyproto/ -> the gate its handlers must open with. */
@@ -228,6 +251,8 @@ export function requiredGate(path: string): Gate | "none" | "unmapped" {
  * gated and admits everyone. And only one gate, because a staff endpoint that
  * also admits customers is a customer endpoint.
  */
+const escaped = (name: string) => name.replace(/\./g, "\\.");
+
 export function gateOffences(path: string, text: string): string[] {
   const want = requiredGate(path);
   if (want === "none") return [];
@@ -242,7 +267,7 @@ export function gateOffences(path: string, text: string): string[] {
   if (!handle) return ["has no handle(input, ctx) to gate"];
   const body = code.slice(handle.index! + handle[0].length).trimStart();
   const first = new RegExp(
-    `^local\\s+(\\w+)\\s*=\\s*${want}\\s*\\(\\s*ctx\\s*\\)\\s*;?\\s*` +
+    `^local\\s+(\\w+)(?:\\s*,\\s*\\w+)?\\s*=\\s*${escaped(want)}\\s*\\(\\s*ctx\\s*\\)\\s*;?\\s*` +
       `if\\s+\\1\\s+then\\s+return\\s+\\1\\s*;?\\s*end\\b`,
   );
   if (!first.test(body)) {
@@ -251,7 +276,7 @@ export function gateOffences(path: string, text: string): string[] {
     );
   }
   for (const other of others) {
-    if (new RegExp(`(^|[^\\w.:])${other}\\s*\\(`).test(stripLua(text))) {
+    if (new RegExp(`(^|[^\\w.:])${escaped(other)}\\s*\\(`).test(stripLua(text))) {
       offences.push(`calls ${other} as well as ${want}`);
     }
   }
@@ -433,6 +458,16 @@ export function errorsReturned(
     names.add("AuthRequired");
     names.add("Forbidden");
   }
+  // The project-member gates are the customer gate, then the teams the
+  // provisioner reads.
+  const membersGate = /(^|[^\w])members\.(gate|gate_invited|tenant|tenants)\s*\(/.test(bare);
+  if (membersGate) {
+    names.add("AuthRequired");
+    names.add("Forbidden");
+    for (const name of passthrough) names.add(name);
+    names.add("Upstream");
+  }
+  if (/(^|[^\w])members\.gate_invited\s*\(/.test(bare)) names.add("InviteRequired");
   // gate_owner refuses everyone it refuses, signed-out callers included, as
   // Forbidden.
   if (/(^|[^\w.])gate_owner\s*\(/.test(bare)) names.add("Forbidden");

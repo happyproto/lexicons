@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "query",
-      "description": "One change to one of the caller's own instances, with its steps. Customers only.",
+      "description": "One change to one of the caller's own instances, or one whose team they're on, with its steps. Customers and project members.",
       "parameters": {
         "type": "params",
         "required": [
