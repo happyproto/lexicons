@@ -769,6 +769,19 @@ async function route(req: Request, url: URL, actor: string, body: Json): Promise
     return reply(200, { terms_version: TERMS_VERSION, terms_accepted: true });
   }
 
+  // PUT /v1/tenants/:id/members: the owner's report of the team (HAP-746).
+  if (req.method === "PUT" && resource === "tenants" && id && parts[3] === "members" && parts.length === 4) {
+    const t = state.tenants.find((x) => x.id === id);
+    if (!t || !can(t.owner_did) || t.deleted_at) return error(404, "NotFound", "instance not found");
+    const dids: string[] = [...new Set<string>(body?.dids ?? [])].filter((d) => d !== t.owner_did);
+    const before: string[] = t.members ?? [];
+    t.members = dids;
+    return reply(200, {
+      added: dids.filter((d) => !before.includes(d)).length,
+      removed: before.filter((d) => !dids.includes(d)).length,
+    });
+  }
+
   // POST /v1/tenants/:id/purge-now: give up a deleted tenant's grace period.
   if (req.method === "POST" && resource === "tenants" && parts[3] === "purge-now" && parts.length === 4) {
     const t = state.tenants.find((x) => x.id === id);

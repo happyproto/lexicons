@@ -170,3 +170,38 @@ describe("someone on no team", () => {
     });
   });
 });
+
+describe("server.setInstanceMembers", () => {
+  const report = (id: string, dids: string[]) => ({ input: { id, dids, idempotencyKey: crypto.randomUUID() } });
+
+  test("the owner's report makes and unmakes members", async () => {
+    const { outsider } = s.accounts;
+    await seed([]);
+    await fails(server("getInstance"), "outsider", "Forbidden", { params: { id: TEAM_ID } });
+    expect(await ok(server("setInstanceMembers"), "customer", report(TEAM_ID, [outsider.did]))).toEqual({
+      added: 1,
+      removed: 0,
+    });
+    await ok(server("getInstance"), "outsider", { params: { id: TEAM_ID } });
+    expect(await ok(server("setInstanceMembers"), "customer", report(TEAM_ID, []))).toEqual({
+      added: 0,
+      removed: 1,
+    });
+    await fails(server("getInstance"), "outsider", "Forbidden", { params: { id: TEAM_ID } });
+  });
+
+  test("only the owner reports, for a live instance", async () => {
+    const { outsider } = s.accounts;
+    await fails(server("setInstanceMembers"), "outsider", "Forbidden", report(TEAM_ID, [outsider.did]));
+    await fails(server("setInstanceMembers"), "customer", "NotFound", report(OTHER_ID, [outsider.did]));
+    await fails(server("setInstanceMembers"), "customer", "NotFound", report(GONE_ID, [outsider.did]));
+    const writes = (await provisioner.requests()).filter((r) => r.method === "PUT");
+    expect(writes).toEqual([]);
+  });
+
+  test("refuses anything but DIDs", async () => {
+    await fails(server("setInstanceMembers"), "customer", "InvalidRequest", report(TEAM_ID, ["bob"]));
+    const many = Array.from({ length: 501 }, (_, i) => `did:plc:m${i}`);
+    await fails(server("setInstanceMembers"), "customer", "InvalidRequest", report(TEAM_ID, many));
+  });
+});
