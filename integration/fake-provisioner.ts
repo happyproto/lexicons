@@ -238,9 +238,12 @@ function error(status: number, code: string, message: string): Response {
 
 /** The tenant as the real list and get serialise it: every column. */
 function tenantRow(t: Json): Json {
-  const { current_operation: _, ...row } = t;
+  const { current_operation: _, members: __, ...row } = t;
   return row;
 }
+
+/** A seeded tenant's `members`: its team besides the owner (HAP-746). */
+const isMember = (t: Json, did: string) => !t.deleted_at && Array.isArray(t.members) && t.members.includes(did);
 
 /** The newest pending or running operation for a tenant, full shape. */
 function activeOperation(tenantId: string): Json {
@@ -943,6 +946,15 @@ async function route(req: Request, url: URL, actor: string, body: Json): Promise
     return reply(200, { available: true });
   }
 
+  if (req.method === "GET" && resource === "tenants" && parts.length === 2 && url.searchParams.has("member_did")) {
+    const member = url.searchParams.get("member_did")!;
+    if (!staff && member !== actor) return error(403, "Forbidden", "you can only list your own instances");
+    const tenants = state.tenants
+      .filter((t) => isMember(t, member))
+      .map((t) => ({ ...tenantRow(t), current_operation: compactOperation(activeOperation(t.id)) }));
+    return reply(200, { tenants });
+  }
+
   if (req.method === "GET" && resource === "tenants" && parts.length === 2) {
     const asked = url.searchParams.get("owner_did");
     let owner: string | null;
@@ -961,10 +973,19 @@ async function route(req: Request, url: URL, actor: string, body: Json): Promise
 
   if (req.method === "GET" && resource === "tenants" && parts.length === 3) {
     const tenant = state.tenants.find((t) => t.id === id);
-    if (!tenant || !can(tenant.owner_did)) return error(404, "NotFound", "instance not found");
+    const role = !tenant
+      ? null
+      : tenant.owner_did === actor
+        ? "owner"
+        : isMember(tenant, actor)
+          ? "member"
+          : staff
+            ? "staff"
+            : null;
+    if (!role) return error(404, "NotFound", "instance not found");
     const current =
       "current_operation" in tenant ? tenant.current_operation : activeOperation(tenant.id);
-    return reply(200, { tenant: tenantRow(tenant), current_operation: current });
+    return reply(200, { tenant: tenantRow(tenant), current_operation: current, role });
   }
 
   if (resource === "invites" && parts.length === 2 && (req.method === "GET" || req.method === "POST")) {
@@ -1155,7 +1176,7 @@ async function route(req: Request, url: URL, actor: string, body: Json): Promise
   if (req.method === "GET" && resource === "operations" && parts.length === 3) {
     const op = state.operations.find((o) => o.id === id);
     const tenant = op && state.tenants.find((t) => t.id === op.tenant_id);
-    if (!op || !tenant || !can(tenant.owner_did)) {
+    if (!op || !tenant || !(can(tenant.owner_did) || isMember(tenant, actor))) {
       return error(404, "NotFound", "operation not found");
     }
     const failed = advance(op);
@@ -1169,7 +1190,9 @@ async function route(req: Request, url: URL, actor: string, body: Json): Promise
   // `before` from another tenant ends the list.
   if (req.method === "GET" && resource === "tenants" && id && parts[3] === "operations" && parts.length === 4) {
     const tenant = state.tenants.find((t) => t.id === id);
-    if (!tenant || !can(tenant.owner_did)) return error(404, "NotFound", "instance not found");
+    if (!tenant || !(can(tenant.owner_did) || isMember(tenant, actor))) {
+      return error(404, "NotFound", "instance not found");
+    }
     const limit = Number(url.searchParams.get("limit") ?? "20");
     if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
       return error(400, "InvalidRequest", "limit must be between 1 and 100");

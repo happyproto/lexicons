@@ -211,9 +211,22 @@ describe("billing.createCheckout", () => {
       expect(out.error).toBe(code);
       expect(out.message).not.toContain("provisioner detail");
     }
-    const outsider = run("billing/createCheckout", input(), checkout, { customer: false });
+    const teams = (tenants: string) => ({
+      ...checkout,
+      "?member_did=did%3Aplc%3Aalice": { status: 200, body: `{ tenants = ${tenants} }` },
+    });
+    const outsider = run("billing/createCheckout", input(), teams("{}"), { customer: false });
     expect(outsider.out.error).toBe("Forbidden");
     expect(outsider.calls.filter((c) => c.fn === "post")).toEqual([]);
+    const member = run("billing/createCheckout", input(), teams(`{ { id = "t1" } }`), { customer: false });
+    expect(member.out.error).toBe("InviteRequired");
+    expect(member.calls.filter((c) => c.fn === "post")).toEqual([]);
+  });
+
+  it("tells the provisioner the caller has full access", () => {
+    const { calls } = run("billing/createCheckout", input(), checkout);
+    const post = calls.find((c) => c.fn === "post");
+    expect(post.opts.headers["X-Actor-Access"]).toBe("full");
   });
 
   it("an unknown provisioner code is Upstream, with nothing of its body", () => {

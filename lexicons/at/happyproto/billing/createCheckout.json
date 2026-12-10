@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "procedure",
-      "description": "Start a Stripe Checkout for the caller's subscription, and return the URL to send them to. Stripe sends them back to the dashboard, which confirms it with billing.confirmCheckout. Customers only.",
+      "description": "Start a Stripe Checkout for the caller's subscription, and return the URL to send them to. Stripe sends them back to the dashboard, which confirms it with billing.confirmCheckout. Customers only: a project member gets InviteRequired.",
       "input": {
         "encoding": "application/json",
         "schema": {
@@ -67,6 +67,10 @@
         {
           "name": "Forbidden",
           "description": "The caller is not a HappyProto customer, or the provisioner refused them."
+        },
+        {
+          "name": "InviteRequired",
+          "description": "The caller is a project member but not a customer: creating projects needs a beta invite."
         },
         {
           "name": "InvalidRequest",

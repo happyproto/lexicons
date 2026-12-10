@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "query",
-      "description": "The caller's own instances. Customers only.",
+      "description": "The caller's own instances, then those whose team they're on (one of the instance's HappyView users), each with the caller's role. Customers and project members; a project member who isn't a customer sees only the instances whose team they're on.",
       "output": {
         "encoding": "application/json",
         "schema": {
@@ -141,6 +141,14 @@
         "servedPlan": {
           "type": "string",
           "description": "The plan whose resources the instance runs on, when it isn't plan: during a trial without a card, the trial's Hobby resources."
+        },
+        "role": {
+          "type": "string",
+          "knownValues": [
+            "owner",
+            "member"
+          ],
+          "description": "The caller's role on it, from listInstances and getInstance: owner, or member of its team. A member may open it and manage it on the instance within their permissions there; everything else is the owner's."
         },
         "waitingForRoom": {
           "type": "boolean",

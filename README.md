@@ -55,6 +55,7 @@ Each source declares which prelude blocks it needs:
 | `urlencode` | `url_encode(s)`, for query values and path segments, DIDs included | — |
 | `clickhouse` | `query(ctx, sql, params)` | `json`, `failure`, `urlencode` |
 | `provisioner` | `provisioner(ctx, method, path, body?, key?)`, `provisioner_failure(status, body)`, `owned_tenant(ctx, id)` | `json`, `failure` |
+| `members` | `members.access(ctx)`, `members.gate(ctx)`, `members.gate_invited(ctx)`, `members.tenant(ctx, id, access)`, `members.tenants(ctx)`, `members.ACCESS`, `members.INVITED_HEADERS`: project members (see [Project members](#project-members)), one table like `billing` | `json`, `failure`, `provisioner`, `urlencode`, `gate` and its own |
 | `billing` | `billing.failure(status, body)`, `billing.public(b)`, `billing.url(ctx, v)`, `billing.time(v)`, `billing.text(v)`: one table, to stay under Lua's 200 locals | `json`, `failure`, `provisioner` |
 | `instance` | `public_instance(t, op)`, `admin_instance(t, op, host_name)`, `instance_state(t, op)`, `public_operation(op)` | `json` |
 | `jobs` | `follow_operation(op)`, which starts the `instance.operation` job as the caller | `failure` |
@@ -447,6 +448,17 @@ In the open beta, anyone signed in can use HappyProto, without an invite (HAP-50
 Signing up is accepting the terms: for a caller who is neither a member of the customers space nor staff, `actor.acceptTerms` goes to the provisioner's `POST /v1/account/signup` instead of `/v1/account/terms`. The provisioner refuses while its own `SIGNUP_ENABLED` is off or before `OPEN_BETA_STARTS_AT` (`SignupsClosed`), refuses a suspended account (`AccountSuspended`), and pauses signups past its breaker (`SignupsPaused`). It puts a new account in the open beta cohort. Once the open beta has launched, `HAPPYPROTO_SIGNUP` stays `open`: it is the "the beta is open" state, and turning it off would lock out every account that signed up, since none of them is a member of the customers space. Pause new signups with the provisioner's `SIGNUP_ENABLED` instead; an account that has signed up keeps accepting new terms while signup is paused. `actor.getTerms` reports `signedUp`, so the dashboard asks such an account to accept a change rather than to join.
 
 The gate doesn't check suspension: the provisioner refuses a suspended account's every change, and reads must not depend on the provisioner being up. While signup is open, removing someone from the customers space doesn't keep them out; suspending them does (`admin.suspendAccount`).
+
+### Project members
+
+Someone the customer gate refuses, but who is on an instance's team (one of its HappyView users), is a project member (HAP-746). The provisioner keeps each team as its owner's dashboard last reported it. `members.access(ctx)` answers `full` (the customer gate admits them), `membersOnly` or `none`, asking the provisioner (`GET /v1/tenants?member_did=`) only for a caller the gate refuses. `actor.getProfile` reports it as `projectAccess`, absent when the provisioner can't be asked.
+
+- `server.listInstances`, `getInstance`, `listDeployments`, `getDeployment` and `getManagementTicket` open with `members.gate`: a member sees and opens only the instances whose team they're on, each with `role: "member"`. A customer sees their own (`role: "owner"`) and then the teams they're on.
+- `server.createInstance` and `billing.createCheckout` open with `members.gate_invited`: a member gets `InviteRequired`, and a customer's request carries `X-Actor-Access: full`, which the provisioner checks.
+- `actor.getTerms` and `actor.acceptTerms` admit members.
+- Every other customer endpoint keeps `gate_customer`, so a member can't change, stop, delete or pay for anything.
+
+A member's ticket is the owner's kind, which the instance honours only while they are one of its users. Group roles replace all of this in orgs Phase 1.
 
 ### Bootstrapping the spaces
 

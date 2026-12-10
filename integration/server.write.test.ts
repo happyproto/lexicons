@@ -965,7 +965,7 @@ describe("actor.acceptTerms", () => {
     expect((await ok(ACCEPT, "staff", { input: { ...TERMS, idempotencyKey: crypto.randomUUID() } })).accepted).toBe(true);
     await provisioner.reset();
     await fails(ACCEPT, "outsider", "Forbidden", { input: { ...TERMS, idempotencyKey: crypto.randomUUID() } });
-    expect(await provisioner.requests()).toEqual([]);
+    expect((await provisioner.requests()).filter((r) => r.query.member_did === undefined)).toEqual([]);
   });
 
   test("bad input is InvalidRequest, and nothing is sent", async () => {
@@ -1092,7 +1092,7 @@ describe("refusals", () => {
       // runs, so the script's AuthRequired is only reachable for queries.
       const anonymous = await call(server(name), null, { input: full });
       expect(anonymous.status).toBe(401);
-      expect(await sent()).toEqual([]);
+      expect((await sent()).filter((r) => r.query.member_did === undefined)).toEqual([]);
     });
   }
 });

@@ -1,7 +1,7 @@
 -- at.happyproto.server.createInstance
 --
 -- Create an instance for the caller, and start the job that follows its
--- provisioning. Customers only.
+-- provisioning. Customers only: a project member gets InviteRequired.
 --
 -- The instance is always the caller's own: owner_did is ctx.caller_did, never
 -- an input. The idempotencyKey travels as Idempotency-Key, so a double-click
@@ -16,10 +16,10 @@
 -- before sign-in acceptance send; it is forwarded as given and only
 -- shape-checked here.
 
--- @prelude gate, validate, provisioner, billing, instance, jobs
+-- @prelude gate, validate, provisioner, members, billing, instance, jobs
 
 function handle(input, ctx)
-  local refused = gate_customer(ctx)
+  local refused = members.gate_invited(ctx)
   if refused then return refused end
 
   if not is_uuid(input.idempotencyKey) then
@@ -46,7 +46,7 @@ function handle(input, ctx)
     slug = input.slug,
     plan = input.plan,
     terms = terms,
-  }, input.idempotencyKey)
+  }, input.idempotencyKey, members.INVITED_HEADERS)
   if status == 400 and type(body) == "table" and type(body.message) == "string" then
     if body.error == "TermsRequired" then return failure("TermsRequired", body.message) end
     if body.error == "TermsOutdated" then return failure("TermsOutdated", body.message) end

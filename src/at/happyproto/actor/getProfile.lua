@@ -10,12 +10,16 @@
 -- Neither touches the provisioner, so a provisioner outage cannot lock anyone
 -- out of finding out what they may do.
 --
+-- `projectAccess` (HAP-746) adds project members: someone the customer gate
+-- refuses is asked about at the provisioner, which knows each instance's team.
+-- Only they cost a provisioner call, and when it fails the field is absent.
+--
 -- The space uri is derived from the HAPPYPROTO_DID script variable rather than
 -- a literal because the authority DID is what makes the check meaningful:
 -- matching on the space TYPE alone would admit everyone, since any user can
 -- create a space of any type and is auto-added to their own as a write member.
 
--- @prelude failure, json, access, authority, signup, gate
+-- @prelude failure, json, access, authority, signup, gate, members
 
 local xrpc = require("happyview.xrpc")
 local spaces = require("happyview.spaces")
@@ -88,7 +92,9 @@ function handle(input, ctx)
   -- The customer gate's own verdict, as getAccount reports it. It fails
   -- closed: no valid HAPPYPROTO_DID, a space that cannot be read, or no
   -- space at all is "not a customer".
-  profile.isCustomer = gate_customer(ctx) == nil
+  local project_access_of = members.access(ctx)
+  profile.isCustomer = project_access_of == members.ACCESS.full
+  profile.projectAccess = project_access_of
   -- Whether signup is open, so isCustomer is true for anyone signed in, and
   -- whether the caller is a member of the customers space all the same: one
   -- who isn't joins by accepting the terms.
