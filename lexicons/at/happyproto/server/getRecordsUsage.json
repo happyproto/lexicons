@@ -46,6 +46,11 @@
               "type": "ref",
               "ref": "#pair"
             },
+            "trialCap": {
+              "type": "ref",
+              "ref": "#pair",
+              "description": "While the instance is a card-free trial's: the allowances at which the trial stops it. They count totals.liveActual, not liveBillable, and backfill."
+            },
             "totals": {
               "type": "ref",
               "ref": "#totals"

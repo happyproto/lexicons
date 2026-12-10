@@ -1720,6 +1720,7 @@ function records.public(body)
     period = records.period(body.period),
     tier = records.only(body.tier, "string"),
     included = records.pair(body.included),
+    trialCap = records.pair(body.trial_cap),
     totals = records.totals(body.totals),
     overage = records.pair(body.overage),
     overageCents = records.cents(body.overage_usd),

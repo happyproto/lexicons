@@ -987,7 +987,7 @@ describe("records", () => {
       local null = setmetatable({}, { __name = "null" })
       return records.public({
         period = { start = "2026-12-01", ["end"] = "2027-01-01" },
-        tier = null, included = null, overage = { live = 5, backfill = null },
+        tier = null, included = null, trial_cap = null, overage = { live = 5, backfill = null },
         overage_usd = { live = 0.125, backfill = 2.004 },
         totals = { live_actual = 9, live_billable = 7, backfill = 3, store_pass = 1, retry = null, unknown = 0, extra = 1 },
         capped_days = { "2026-12-02", null }, projected_month_end = null,
@@ -1004,6 +1004,13 @@ describe("records", () => {
       days: [{ day: "2026-12-02", live: 9, backfill: 3, storePass: 1, retry: 0, unknown: 0, billableLive: 7, capped: true, gap: false }],
       source: "tenant_ingest",
     });
+  });
+
+  it("records.public passes a card-free trial's cap through", () => {
+    const { r1 } = run(`
+      return records.public({ totals = {}, trial_cap = { live = 100000, backfill = 1000000 } })
+    `);
+    expect(r1.trialCap).toEqual({ live: 100000, backfill: 1000000 });
   });
 
   it("records.account keeps each instance's own nulls absent", () => {
