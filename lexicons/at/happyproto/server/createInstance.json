@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "procedure",
-      "description": "Create an instance for the caller, and start a job that follows its provisioning. Customers only.",
+      "description": "Create an instance for the caller, and start a job that follows its provisioning. Customers only: a project member gets InviteRequired.",
       "input": {
         "encoding": "application/json",
         "schema": {
@@ -64,6 +64,10 @@
         {
           "name": "Forbidden",
           "description": "The caller is not a HappyProto customer, or the provisioner refused them."
+        },
+        {
+          "name": "InviteRequired",
+          "description": "The caller is a project member but not a customer: creating projects needs a beta invite."
         },
         {
           "name": "InvalidRequest",

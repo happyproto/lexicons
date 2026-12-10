@@ -50,6 +50,8 @@ const IMPLIES: Record<string, string[]> = {
   domains: ["json", "failure", "provisioner"],
   // provisioner_failure is billing_failure's fallback.
   billing: ["json", "failure", "provisioner"],
+  // The customer gate decides `full`; the provisioner reads the teams.
+  members: ["json", "failure", "provisioner", "urlencode", "gate", "access", "validate", "authority", "signup"],
   // The space through `gate`'s spaces handle, the account through
   // `provisioner`, the DID check through `validate`.
   preferences: ["json", "failure", "provisioner", "gate", "access", "validate", "authority", "signup"],

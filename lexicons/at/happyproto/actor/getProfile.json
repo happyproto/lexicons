@@ -45,6 +45,11 @@
               "type": "boolean",
               "description": "Caller only. Whether the caller is a member of the customers space. While signup is open, a caller who isn't joins by accepting the terms (actor.acceptTerms)."
             },
+            "projectAccess": {
+              "type": "string",
+              "knownValues": ["full", "membersOnly", "none"],
+              "description": "Caller only. What the caller may do with projects: full, as isCustomer; membersOnly, not a customer but on an instance's team (one of its HappyView users), so they may open those instances and create none; none, neither. Absent when the teams couldn't be read."
+            },
             "access": {
               "type": "string",
               "knownValues": ["read", "write"],

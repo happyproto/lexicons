@@ -1,16 +1,18 @@
 -- at.happyproto.server.getDeployment
 --
 -- One change to one of the caller's instances, with its steps: what the
--- dashboard shows as a deployment's details and build log. Customers only.
+-- dashboard shows as a deployment's details and build log. Customers and
+-- project members.
 --
--- Ownership is checked here with owned_tenant, and the operation must belong
--- to that instance: an operation of another instance, even the caller's own,
--- is NotFound, so an id cannot be read through the wrong instance.
+-- Ownership or membership is checked here with members.tenant, and the
+-- operation must belong to that instance: an operation of another instance,
+-- even the caller's own, is NotFound, so an id cannot be read through the
+-- wrong instance.
 
--- @prelude gate, validate, provisioner, deployments
+-- @prelude gate, validate, provisioner, members, deployments
 
 function handle(input, ctx)
-  local refused = gate_customer(ctx)
+  local refused, access = members.gate(ctx)
   if refused then return refused end
 
   local id, deployment_id = input.id, input.deploymentId
@@ -21,7 +23,7 @@ function handle(input, ctx)
     return failure("InvalidRequest", "deploymentId must be a UUID.")
   end
 
-  local found, missing = owned_tenant(ctx, id)
+  local found, missing = members.tenant(ctx, id, access)
   if not found then return missing end
 
   -- Safe in the path: is_uuid admits only hex digits and hyphens.
