@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "query",
-      "description": "The changes made to one of the caller's own instances, newest first, a page at a time. Customers only.",
+      "description": "The changes made to one of the caller's own instances, or one whose team they're on, newest first, a page at a time. Customers and project members.",
       "parameters": {
         "type": "params",
         "required": [
@@ -64,7 +64,7 @@
         },
         {
           "name": "NotFound",
-          "description": "No such instance, or it is not the caller's. The two are indistinguishable."
+          "description": "No such instance, or the caller neither owns it nor is on its team. The two are indistinguishable."
         },
         {
           "name": "InvalidSlug",

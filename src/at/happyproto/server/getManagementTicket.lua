@@ -1,21 +1,23 @@
 -- at.happyproto.server.getManagementTicket
 --
 -- A 60-second ticket that lets the dashboard call one of the caller's
--- instances' admin API as the caller (HAP-472). Customers only.
+-- instances' admin API as the caller (HAP-472). Customers and project
+-- members: the instance honours a member's ticket only while they are one of
+-- its users.
 --
 -- A procedure, not a query: a query script runs without the caller's
 -- session, and the caller assertion needs it. The assertion is HappyView's
 -- own statement of who is calling and with which key: the ticket key that
 -- `keyProof` proves, which HappyView verifies, never the DPoP key. The
--- provisioner takes the actor from it, checks ownership itself (staff get
--- tickets only for their own instances), and binds the ticket to that key.
+-- provisioner takes the actor from it, checks ownership or membership itself
+-- (staff get tickets only for their own instances), and binds the ticket to that key.
 -- So nothing here decides who the ticket is for, or which key it binds to;
 -- the proof passes through untouched.
 
--- @prelude gate, validate, provisioner
+-- @prelude gate, validate, provisioner, members
 
 function handle(input, ctx)
-  local refused = gate_customer(ctx)
+  local refused, access = members.gate(ctx)
   if refused then return refused end
 
   local id = input.instance
@@ -41,6 +43,13 @@ function handle(input, ctx)
       return failure("InvalidRequest", "keyProof was refused.")
     end
     return failure("Unavailable", "Sign in again to manage this instance.")
+  end
+
+  -- The provisioner would give an owner without full access a ticket for
+  -- their own instance.
+  if access ~= members.ACCESS.full then
+    local found, missing = members.tenant(ctx, id, access)
+    if not found then return missing end
   end
 
   -- Safe in the path: is_uuid admits only hex digits and hyphens.

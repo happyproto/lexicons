@@ -104,7 +104,12 @@ beforeEach(async () => {
   });
 });
 
-describe("outsiders are refused before anything reaches the provisioner", () => {
+/** Requests other than the team lookup a non-customer costs (HAP-746). */
+async function beyondTeams() {
+  return (await provisioner.requests()).filter((r) => !(r.method === "GET" && r.query.member_did !== undefined));
+}
+
+describe("outsiders are refused before anything but their teams are asked about", () => {
   const cases: [string, Record<string, string> | undefined][] = [
     ["listPlans", undefined],
     ["checkSlug", { slug: "fresh-slug" }],
@@ -117,7 +122,7 @@ describe("outsiders are refused before anything reaches the provisioner", () => 
       await fails(server(name), null, "AuthRequired", { params });
       // Staff are not customers either, until they are added.
       await fails(server(name), "staff", "Forbidden", { params });
-      expect(await provisioner.requests()).toEqual([]);
+      expect(await beyondTeams()).toEqual([]);
     });
   }
 });
@@ -235,6 +240,7 @@ describe("server.listInstances", () => {
         slug: "alpha",
         url: "https://alpha.happyview.app",
         plan: "small",
+        role: "owner",
         version: "3.0.0-alpha.3",
         state: "running",
         createdAt: "2026-10-01T12:00:00Z",
@@ -244,6 +250,7 @@ describe("server.listInstances", () => {
         slug: "beta",
         url: "https://beta.happyview.app",
         plan: "small",
+        role: "owner",
         version: "3.0.0-alpha.3",
         state: "provisioning",
         createdAt: "2026-10-01T12:00:00Z",
@@ -276,6 +283,7 @@ describe("server.getInstance", () => {
         slug: "beta",
         url: "https://beta.happyview.app",
         plan: "small",
+        role: "owner",
         version: "3.0.0-alpha.3",
         state: "provisioning",
         createdAt: "2026-10-01T12:00:00Z",
@@ -638,10 +646,10 @@ describe("actor.getTerms", () => {
     }
   });
 
-  test("anyone neither customer nor staff is refused, without a provisioner call", async () => {
+  test("anyone neither customer, project member nor staff is refused, with only their teams asked about", async () => {
     await fails(GET_TERMS, "outsider", "Forbidden");
     await fails(GET_TERMS, null, "AuthRequired");
-    expect(await provisioner.requests()).toEqual([]);
+    expect(await beyondTeams()).toEqual([]);
   });
 
   test("a provisioner without the terms fields, or failing, is Upstream", async () => {
@@ -664,6 +672,7 @@ test("every request reaching the provisioner carries the caller and the token", 
   expect(requests.map((r) => `${r.method} ${r.path}`)).toEqual([
     "GET /v1/plans",
     "GET /v1/slugs/fresh-slug",
+    "GET /v1/tenants",
     "GET /v1/tenants",
     `GET /v1/tenants/${RUNNING_ID}`,
     "GET /v1/account",

@@ -11,17 +11,18 @@
 -- terms_upcoming): they still count as accepted, and the dashboard says when
 -- the terms in force take effect for them.
 --
--- Customers and staff only, either gate admitting; each fails closed. Anyone
+-- Customers, project members and staff only; each check fails closed. Anyone
 -- else has no HappyProto account to have accepted anything.
 
--- @prelude gate, provisioner
+-- @prelude gate, provisioner, members
 
 function handle(input, ctx)
   if not ctx.caller_did or ctx.caller_did == "" then
     return failure("AuthRequired", "This endpoint requires an authenticated caller.")
   end
-  if gate_customer(ctx) ~= nil and gate_admin(ctx) ~= nil then
-    return failure("Forbidden", "Only customers and staff accept the beta terms.")
+  local access = members.access(ctx)
+  if access ~= members.ACCESS.full and access ~= members.ACCESS.membersOnly and gate_admin(ctx) ~= nil then
+    return failure("Forbidden", "Only customers, project members and staff accept the beta terms.")
   end
 
   local status, body = provisioner(ctx, "GET", "/v1/account")
