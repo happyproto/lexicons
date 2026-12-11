@@ -28,6 +28,9 @@ for (const name of [
   "billing/createPortalSession",
   "billing/resume",
   "billing/recover",
+  "billing/subscribeProject",
+  "billing/recoverProject",
+  "billing/cancelReservation",
   "actor/getAccount",
   "server/createInstance",
   "server/startInstance",
@@ -115,6 +118,8 @@ const PUBLIC_BILLING = {
   currentPeriodEnd: "2026-12-21T15:00:00Z",
   creditCode: { reserved: true, applied: false },
   plans: [{ plan: "pro", quantity: 1 }],
+  projects: {},
+  reservations: {},
 };
 
 describe("billing.createCheckout", () => {
@@ -632,5 +637,182 @@ describe("billing.recover", () => {
     const bad = run("billing/recover", `{ idempotencyKey = "nope" }`);
     expect(bad.out.error).toBe("InvalidRequest");
     expect(bad.calls.filter((c) => c.fn === "post")).toEqual([]);
+  });
+});
+
+const OTHER = "22222222-2222-4222-8222-222222222222";
+
+describe("per-project billing on actor.getAccount", () => {
+  const account = (extra: string) => ({
+    "/v1/account": { status: 200, body: `{ instance_count = 1, instance_limit = 3${extra} }` },
+  });
+
+  it("carries each project's subscription and each reservation, field by field", () => {
+    const { out } = run(
+      "actor/getAccount",
+      "{}",
+      account(`, billing = { status = "none", projects = {
+        { tenant_id = "${ID}", slug = "my-app", status = "past_due", plan = "pro", trial_ends_at = "nope",
+          current_period_end = "2026-12-21T15:00:00Z", cancel_at_period_end = true,
+          action_required = { invoice_url = "https://invoice.stripe.com/i/x" }, recovery = { available = true },
+          subscription_id = "sub_secret" },
+        { tenant_id = "not-an-id", slug = "bad" },
+      }, reservations = {
+        { id = "${OTHER}", slug = "next", plan = "starter", expires_at = "2026-12-12T15:00:00Z", closing = false,
+          checkout_url = "https://checkout.stripe.com/c/pay/cs_test_n", checkout_session = "cs_secret" },
+        { id = "${ID}", slug = "late", plan = "pro", expires_at = "2026-12-12T15:00:00Z", closing = true,
+          checkout_url = "https://checkout.stripe.com/c/pay/cs_test_l" },
+        { id = "${ID}", slug = "elsewhere", plan = "pro", expires_at = "2026-12-12T15:00:00Z",
+          checkout_url = "https://example.com/x" },
+      } }`),
+    );
+    expect(out.billing.projects).toEqual([
+      {
+        id: ID,
+        slug: "my-app",
+        status: "past_due",
+        plan: "pro",
+        currentPeriodEnd: "2026-12-21T15:00:00Z",
+        cancelAtPeriodEnd: true,
+        actionRequired: { invoiceUrl: "https://invoice.stripe.com/i/x" },
+        recoveryAvailable: true,
+      },
+    ]);
+    expect(out.billing.reservations).toEqual([
+      { id: OTHER, slug: "next", plan: "starter", expiresAt: "2026-12-12T15:00:00Z", closing: false, checkoutUrl: "https://checkout.stripe.com/c/pay/cs_test_n" },
+      { id: ID, slug: "late", plan: "pro", expiresAt: "2026-12-12T15:00:00Z", closing: true },
+      { id: ID, slug: "elsewhere", plan: "pro", expiresAt: "2026-12-12T15:00:00Z", closing: false },
+    ]);
+  });
+});
+
+describe("server.createInstance on per-project billing", () => {
+  it("hands back the reservation and its Checkout when the project waits on one", () => {
+    const { out, calls } = run("server/createInstance", `{ slug = "my-app", plan = "pro", withCard = false, idempotencyKey = "${KEY}" }`, {
+      "/v1/tenants": {
+        status: 202,
+        body: `{ reservation = { id = "${ID}", slug = "my-app", plan = "pro", expires_at = "2026-12-12T15:00:00Z" },
+          checkout = { url = "https://checkout.stripe.com/c/pay/cs_test_p", session_id = "cs_test_p", expires_at = "2026-12-12T14:45:00Z" } }`,
+      },
+    });
+    expect(out).toEqual({
+      reservation: { id: ID, slug: "my-app", plan: "pro", expiresAt: "2026-12-12T15:00:00Z" },
+      checkout: { url: "https://checkout.stripe.com/c/pay/cs_test_p", sessionId: "cs_test_p", expiresAt: "2026-12-12T14:45:00Z" },
+    });
+    const post = calls.find((c) => c.fn === "post");
+    expect(bodyOf(post).with_card).toBe(false);
+  });
+
+  it("takes a card unless asked not to, and refuses a Checkout off Stripe", () => {
+    const { calls } = run("server/createInstance", `{ slug = "my-app", plan = "pro", idempotencyKey = "${KEY}" }`);
+    expect(bodyOf(calls.find((c) => c.fn === "post")).with_card).toBe(true);
+    const foreign = run("server/createInstance", `{ slug = "my-app", plan = "pro", idempotencyKey = "${KEY}" }`, {
+      "/v1/tenants": {
+        status: 202,
+        body: `{ reservation = { id = "${ID}", slug = "my-app", plan = "pro" }, checkout = { url = "https://example.com/x", session_id = "cs_test_p" } }`,
+      },
+    });
+    expect(foreign.out.error).toBe("Upstream");
+    const bad = run("server/createInstance", `{ slug = "my-app", plan = "pro", withCard = "yes", idempotencyKey = "${KEY}" }`);
+    expect(bad.out.error).toBe("InvalidRequest");
+  });
+
+  it("passes the reservation refusals through", () => {
+    for (const [status, code] of [
+      [409, "TooManyReservations"],
+      [503, "NoCapacity"],
+      [409, "TrialPoolFull"],
+      [503, "BillingUnavailable"],
+    ] as const) {
+      const { out } = run("server/createInstance", `{ slug = "my-app", plan = "pro", idempotencyKey = "${KEY}" }`, {
+        "/v1/tenants": { status, body: refusal(code) },
+      });
+      expect(out.error).toBe(code);
+    }
+  });
+});
+
+describe("billing.subscribeProject", () => {
+  it("starts the project's Checkout and returns only its URL", () => {
+    const { out, calls } = run("billing/subscribeProject", `{ id = "${ID}", idempotencyKey = "${KEY}" }`, {
+      [`/v1/billing/projects/${ID}/subscribe`]: {
+        status: 200,
+        body: `{ url = "https://checkout.stripe.com/c/pay/cs_test_s", session_id = "cs_test_s", expires_at = "2026-12-22T15:00:00Z" }`,
+      },
+    });
+    expect(out).toEqual({ url: "https://checkout.stripe.com/c/pay/cs_test_s", sessionId: "cs_test_s", expiresAt: "2026-12-22T15:00:00Z" });
+    const post = calls.find((c) => c.fn === "post");
+    expect(post.opts.headers["X-Actor-Access"]).toBe("full");
+  });
+
+  it("passes its refusals through and checks its input", () => {
+    for (const [status, code] of [
+      [409, "AlreadySubscribed"],
+      [409, "TooEarly"],
+      [409, "NotRequired"],
+      [409, "CheckoutInProgress"],
+      [400, "PlanNotOffered"],
+      [403, "AccountSuspended"],
+      [404, "NotFound"],
+    ] as const) {
+      expect(
+        run("billing/subscribeProject", `{ id = "${ID}", idempotencyKey = "${KEY}" }`, {
+          [`/v1/billing/projects/${ID}/subscribe`]: { status, body: refusal(code) },
+        }).out.error,
+      ).toBe(code);
+    }
+    const bad = run("billing/subscribeProject", `{ id = "../x", idempotencyKey = "${KEY}" }`);
+    expect(bad.out.error).toBe("InvalidRequest");
+    expect(bad.calls.filter((c) => c.fn === "post")).toEqual([]);
+  });
+});
+
+describe("billing.recoverProject", () => {
+  it("starts the project's recovery Checkout", () => {
+    const { out, calls } = run("billing/recoverProject", `{ id = "${ID}", idempotencyKey = "${KEY}" }`, {
+      [`/v1/billing/projects/${ID}/recover`]: {
+        status: 200,
+        body: `{ url = "https://checkout.stripe.com/c/pay/cs_test_r", session_id = "cs_test_r", expires_at = "2026-12-22T15:00:00Z" }`,
+      },
+    });
+    expect(out.url).toBe("https://checkout.stripe.com/c/pay/cs_test_r");
+    expect(calls.find((c) => c.fn === "post").url).toBe(`http://provisioner:8080/v1/billing/projects/${ID}/recover`);
+    expect(
+      run("billing/recoverProject", `{ id = "${ID}", idempotencyKey = "${KEY}" }`, {
+        [`/v1/billing/projects/${ID}/recover`]: { status: 409, body: refusal("RecoveryNotAvailable") },
+      }).out.error,
+    ).toBe("RecoveryNotAvailable");
+  });
+});
+
+describe("billing.cancelReservation", () => {
+  it("releases the reservation, or says it was paid", () => {
+    const { out, calls } = run("billing/cancelReservation", `{ id = "${ID}", idempotencyKey = "${KEY}" }`, {
+      [`delete /v1/billing/reservations/${ID}`]: { status: 200, body: `{ released = true }` },
+    });
+    expect(out).toEqual({});
+    expect(calls.find((c) => c.fn === "delete").url).toBe(`http://provisioner:8080/v1/billing/reservations/${ID}`);
+    expect(
+      run("billing/cancelReservation", `{ id = "${ID}", idempotencyKey = "${KEY}" }`, {
+        [`delete /v1/billing/reservations/${ID}`]: { status: 409, body: refusal("ReservationPaid") },
+      }).out.error,
+    ).toBe("ReservationPaid");
+  });
+});
+
+describe("billing.resume on per-project billing", () => {
+  it("reads the billing again after the projects resume", () => {
+    const { out } = run("billing/resume", `{ idempotencyKey = "${KEY}" }`, {
+      "post /v1/billing/resume": { status: 200, body: `{ resumed = { "${ID}" }, declined = {}, processing = {}, action_required = {} }` },
+      "get /v1/billing": { status: 200, body: `{ status = "none", projects = { { tenant_id = "${ID}", slug = "my-app", status = "active" } } }` },
+    });
+    expect(out.billing.projects[0]).toMatchObject({ id: ID, status: "active" });
+  });
+
+  it("only declines is PaymentFailed", () => {
+    const { out } = run("billing/resume", `{ idempotencyKey = "${KEY}" }`, {
+      "post /v1/billing/resume": { status: 200, body: `{ resumed = {}, declined = { "${ID}" }, processing = {}, action_required = {} }` },
+    });
+    expect(out.error).toBe("PaymentFailed");
   });
 });

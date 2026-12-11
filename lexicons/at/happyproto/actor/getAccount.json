@@ -274,6 +274,22 @@
         "recoveryAvailable": {
           "type": "boolean",
           "description": "A failed payment on a pinned card that a new Checkout can fix (billing.recover): the owner re-enters a card, and the failed period is written off."
+        },
+        "projects": {
+          "type": "array",
+          "description": "Per-project billing: each project's own subscription. Empty on the account model.",
+          "items": {
+            "type": "ref",
+            "ref": "#projectBilling"
+          }
+        },
+        "reservations": {
+          "type": "array",
+          "description": "Per-project billing: projects waiting on their own Checkout before they're created.",
+          "items": {
+            "type": "ref",
+            "ref": "#reservation"
+          }
         }
       }
     },
@@ -347,6 +363,100 @@
           "type": "string",
           "format": "uri",
           "description": "Stripe's page for the open invoice, where the owner confirms the payment."
+        }
+      }
+    },
+    "projectBilling": {
+      "type": "object",
+      "description": "One project's own subscription, on per-project billing.",
+      "required": [
+        "id",
+        "slug",
+        "status",
+        "cancelAtPeriodEnd",
+        "recoveryAvailable"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The project's id."
+        },
+        "slug": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "knownValues": [
+            "trialing",
+            "active",
+            "past_due",
+            "paused",
+            "unpaid",
+            "canceled",
+            "incomplete"
+          ],
+          "description": "The project's subscription status."
+        },
+        "plan": {
+          "type": "string",
+          "description": "The plan the subscription bills."
+        },
+        "trialEndsAt": {
+          "type": "string",
+          "format": "datetime"
+        },
+        "currentPeriodEnd": {
+          "type": "string",
+          "format": "datetime",
+          "description": "The subscription renews then, or ends if cancelAtPeriodEnd."
+        },
+        "cancelAtPeriodEnd": {
+          "type": "boolean"
+        },
+        "actionRequired": {
+          "type": "ref",
+          "ref": "#actionRequired"
+        },
+        "recoveryAvailable": {
+          "type": "boolean",
+          "description": "A failed payment on the subscription's pinned card that a new Checkout can fix (billing.recoverProject)."
+        }
+      }
+    },
+    "reservation": {
+      "type": "object",
+      "description": "A project waiting on its own Checkout, on per-project billing. Nothing is provisioned until it's paid.",
+      "required": [
+        "id",
+        "slug",
+        "plan",
+        "expiresAt",
+        "closing"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The reservation's id, which becomes the project's."
+        },
+        "slug": {
+          "type": "string"
+        },
+        "plan": {
+          "type": "string"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "datetime",
+          "description": "When the reservation lapses and its name is free again."
+        },
+        "closing": {
+          "type": "boolean",
+          "description": "Its Checkout no longer takes payment."
+        },
+        "checkoutUrl": {
+          "type": "string",
+          "format": "uri",
+          "description": "Stripe's Checkout page, to pick it up again. Absent once closing."
         }
       }
     }

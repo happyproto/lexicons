@@ -15,6 +15,12 @@
 -- it. terms is an acceptance made with this create instead, as dashboards from
 -- before sign-in acceptance send; it is forwarded as given and only
 -- shape-checked here.
+--
+-- On per-project billing the provisioner may answer 202 instead: the project
+-- is reserved and waits on its own Checkout, whose URL is handed back. Stripe
+-- returns to the project's page, which confirms it (billing.confirmCheckout).
+-- withCard false asks for the account's one card-free trial; the provisioner
+-- decides, and takes a card for every other project.
 
 -- @prelude gate, validate, provisioner, members, billing, instance, jobs
 
@@ -40,16 +46,25 @@ function handle(input, ctx)
     end
     terms = { terms_version = t.termsVersion, text_version = t.textVersion, text = t.text }
   end
+  if input.withCard ~= nil and type(input.withCard) ~= "boolean" then
+    return failure("InvalidRequest", "withCard must be true or false.")
+  end
 
   local status, body = provisioner(ctx, "POST", "/v1/tenants", {
     owner_did = ctx.caller_did,
     slug = input.slug,
     plan = input.plan,
     terms = terms,
+    with_card = input.withCard ~= false,
   }, input.idempotencyKey, members.INVITED_HEADERS)
   if status == 400 and type(body) == "table" and type(body.message) == "string" then
     if body.error == "TermsRequired" then return failure("TermsRequired", body.message) end
     if body.error == "TermsOutdated" then return failure("TermsOutdated", body.message) end
+  end
+  if status == 202 then
+    local reserved = type(body) == "table" and billing.reserved(body, ctx) or nil
+    if not reserved then return provisioner_failure(status, body) end
+    return reserved
   end
   -- Billing's refusals (PaymentRequired, CardRequired, TrialPoolFull)
   -- tell the dashboard which Checkout or card step comes next.
