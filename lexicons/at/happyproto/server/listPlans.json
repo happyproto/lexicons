@@ -136,7 +136,7 @@
         "seats": {
           "type": "integer",
           "minimum": 0,
-          "description": "The HappyView admins an instance on the plan may have."
+          "description": "Deprecated: plans no longer limit HappyView admins, so this is never set."
         },
         "logRetentionDays": {
           "type": "integer",
