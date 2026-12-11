@@ -668,6 +668,8 @@ billing.ERRORS = {
   ProjectNotCreated = "The payment went through, but the project couldn't be created, so it's being refunded. Try again in a few minutes.",
   SubscriptionNotUsable = "The payment went through, but the subscription can't be used. Support will refund it and be in touch.",
   ReservationPaid = "This project was paid for, so it's been created.",
+  ProjectBilling = "This account bills each project on its own. Use the project's billing instead.",
+  InviteRequired = "Creating projects needs a beta invite.",
 }
 
 --- A refusal mapped to a failure table: a billing.ERRORS code with our
@@ -792,8 +794,10 @@ function billing.public(b, ctx)
     -- A trial without a card runs every instance at Hobby's resources and limits.
     clamped = b.clamped == true,
     plans = json.to_array(plans),
-    -- Per-project billing: each project's own subscription, and the
+    -- Per-project billing: each live project's own subscription, and the
     -- projects waiting on their own Checkout. Empty on the account model.
+    -- "migrating" reads as the account model until its rules are built.
+    billingModel = b.billing_model == "project" and "project" or "account",
     projects = billing.projects(b.projects, ctx),
     reservations = billing.reservations(b.reservations, ctx),
   }
@@ -822,9 +826,16 @@ function billing.id(v)
   return v:match("^%x%x%x%x%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%x%x%x%x%x%x%x%x$") and v or nil
 end
 
---- Each project's own subscription: `{id, slug, status, cancelAtPeriodEnd,
---- recoveryAvailable, plan?, trialEndsAt?, currentPeriodEnd?,
---- actionRequired?}`.
+--- A project's hold: `{reason, at?, dataKeptUntil?}`, or nil.
+function billing.project_hold(h)
+  if type(h) ~= "table" or not billing.HOLD_REASONS[h.reason] then return nil end
+  return { reason = h.reason, at = billing.time(h.at), dataKeptUntil = billing.time(h.data_kept_until) }
+end
+
+--- Each live project's own subscription: `{id, slug, status,
+--- cancelAtPeriodEnd, recoveryAvailable, comped, discounted, plan?,
+--- trialEndsAt?, currentPeriodEnd?, actionRequired?, hold?,
+--- unsubscribedAt?}`. A project with no subscription has status "none".
 function billing.projects(list, ctx)
   local out = {}
   if type(list) ~= "table" then return json.to_array(out) end
@@ -843,6 +854,10 @@ function billing.projects(list, ctx)
         cancelAtPeriodEnd = p.cancel_at_period_end == true,
         actionRequired = invoice and { invoiceUrl = invoice } or nil,
         recoveryAvailable = type(p.recovery) == "table" and p.recovery.available == true,
+        hold = billing.project_hold(p.hold),
+        unsubscribedAt = billing.time(p.unsubscribed_at),
+        comped = p.comped == true,
+        discounted = p.discounted == true,
       }
     end
   end

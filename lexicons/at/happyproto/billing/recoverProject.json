@@ -208,6 +208,14 @@
           "description": "That waitlist code has expired."
         },
         {
+          "name": "ProjectBilling",
+          "description": "The account is on per-project billing: use the project's own billing (billing.subscribeProject, billing.recoverProject, or a cancel naming the project)."
+        },
+        {
+          "name": "InviteRequired",
+          "description": "The caller is on a project's team but not invited as a customer."
+        },
+        {
           "name": "NotRequired",
           "description": "The project isn't billed (not on per-project billing, exempt or comped), so it has nothing to subscribe to."
         },

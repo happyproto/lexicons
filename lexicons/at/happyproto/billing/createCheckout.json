@@ -221,6 +221,10 @@
           "description": "That waitlist code has expired."
         },
         {
+          "name": "ProjectBilling",
+          "description": "The account is on per-project billing: use the project's own billing (billing.subscribeProject, billing.recoverProject, or a cancel naming the project)."
+        },
+        {
           "name": "NotRequired",
           "description": "The project isn't billed (not on per-project billing, exempt or comped), so it has nothing to subscribe to."
         },

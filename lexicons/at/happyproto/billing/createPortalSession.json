@@ -24,6 +24,10 @@
             "idempotencyKey": {
               "type": "string",
               "description": "A UUID the client generates once per request and resends on every retry of it. Only a success is kept against it: after a refusal, retrying with the same key runs the request again."
+            },
+            "project": {
+              "type": "string",
+              "description": "Per-project billing: the project whose subscription flow cancel ends. Only with flow cancel."
             }
           }
         }
@@ -200,6 +204,14 @@
         {
           "name": "CodeExpired",
           "description": "That waitlist code has expired."
+        },
+        {
+          "name": "ProjectBilling",
+          "description": "The account is on per-project billing: use the project's own billing (billing.subscribeProject, billing.recoverProject, or a cancel naming the project)."
+        },
+        {
+          "name": "InviteRequired",
+          "description": "The caller is on a project's team but not invited as a customer."
         },
         {
           "name": "NotRequired",

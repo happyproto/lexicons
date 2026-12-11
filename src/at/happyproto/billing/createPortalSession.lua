@@ -8,6 +8,8 @@
 -- trial without one gets a card. "cancel" goes straight to cancelling the
 -- plan, which takes effect at the end of the period. Without a flow it's the
 -- Portal home, for invoices. The provisioner sets where the Portal returns to.
+-- On per-project billing, "cancel" names the project whose subscription to
+-- cancel; without one the provisioner answers ProjectBilling.
 
 -- @prelude gate, validate, provisioner, billing
 
@@ -21,10 +23,15 @@ function handle(input, ctx)
   if input.flow ~= nil and not flows[input.flow] then
     return failure("InvalidRequest", "flow must be paymentMethod, cancel, or absent.")
   end
+  if input.project ~= nil and (input.flow ~= "cancel" or not is_uuid(input.project)) then
+    return failure("InvalidRequest", "project must be a project id, with flow cancel.")
+  end
   local request = {}
   if input.flow ~= nil then
     request.flow = flows[input.flow]
   end
+  -- Per-project billing cancels one project's subscription.
+  request.project = input.project
 
   local status, body = provisioner(ctx, "POST", "/v1/billing/portal", request, input.idempotencyKey)
   local url = type(body) == "table" and billing.url(ctx, body.url) or nil

@@ -290,6 +290,14 @@
             "type": "ref",
             "ref": "#reservation"
           }
+        },
+        "billingModel": {
+          "type": "string",
+          "knownValues": [
+            "account",
+            "project"
+          ],
+          "description": "project: each project has its own subscription, in projects, and the account-level status, plans and discountStage don't apply."
         }
       }
     },
@@ -368,13 +376,15 @@
     },
     "projectBilling": {
       "type": "object",
-      "description": "One project's own subscription, on per-project billing.",
+      "description": "One live project's own billing, on per-project billing. A project with no subscription has status none.",
       "required": [
         "id",
         "slug",
         "status",
         "cancelAtPeriodEnd",
-        "recoveryAvailable"
+        "recoveryAvailable",
+        "comped",
+        "discounted"
       ],
       "properties": {
         "id": {
@@ -387,6 +397,7 @@
         "status": {
           "type": "string",
           "knownValues": [
+            "none",
             "trialing",
             "active",
             "past_due",
@@ -399,7 +410,7 @@
         },
         "plan": {
           "type": "string",
-          "description": "The plan the subscription bills."
+          "description": "The subscribed plan, or the project's plan when it has no subscription."
         },
         "trialEndsAt": {
           "type": "string",
@@ -420,6 +431,23 @@
         "recoveryAvailable": {
           "type": "boolean",
           "description": "A failed payment on the subscription's pinned card that a new Checkout can fix (billing.recoverProject)."
+        },
+        "hold": {
+          "type": "ref",
+          "ref": "#projectHold"
+        },
+        "unsubscribedAt": {
+          "type": "string",
+          "format": "datetime",
+          "description": "When the project was stopped at closed-beta billing's start for having no subscription."
+        },
+        "comped": {
+          "type": "boolean",
+          "description": "Staff made the project with no subscription: it isn't billed."
+        },
+        "discounted": {
+          "type": "boolean",
+          "description": "The closed-beta discount is on the project's subscription."
         }
       }
     },
@@ -457,6 +485,33 @@
           "type": "string",
           "format": "uri",
           "description": "Stripe's Checkout page, to pick it up again. Absent once closing."
+        }
+      }
+    },
+    "projectHold": {
+      "type": "object",
+      "description": "Why billing stopped the project, and how long its data is kept.",
+      "required": [
+        "reason"
+      ],
+      "properties": {
+        "reason": {
+          "type": "string",
+          "knownValues": [
+            "payment_failed",
+            "trial_paused",
+            "canceled",
+            "closed_beta_ended"
+          ]
+        },
+        "at": {
+          "type": "string",
+          "format": "datetime"
+        },
+        "dataKeptUntil": {
+          "type": "string",
+          "format": "datetime",
+          "description": "After this, the project's data may be deleted."
         }
       }
     }
