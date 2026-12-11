@@ -55,7 +55,7 @@ function handle(input, ctx)
     slug = input.slug,
     plan = input.plan,
     terms = terms,
-    with_card = input.withCard ~= false,
+    with_card = input.withCard,
   }, input.idempotencyKey, members.INVITED_HEADERS)
   if status == 400 and type(body) == "table" and type(body.message) == "string" then
     if body.error == "TermsRequired" then return failure("TermsRequired", body.message) end

@@ -703,9 +703,9 @@ describe("server.createInstance on per-project billing", () => {
     expect(bodyOf(post).with_card).toBe(false);
   });
 
-  it("takes a card unless asked not to, and refuses a Checkout off Stripe", () => {
+  it("leaves the card to the provisioner unless asked, and refuses a Checkout off Stripe", () => {
     const { calls } = run("server/createInstance", `{ slug = "my-app", plan = "pro", idempotencyKey = "${KEY}" }`);
-    expect(bodyOf(calls.find((c) => c.fn === "post")).with_card).toBe(true);
+    expect(bodyOf(calls.find((c) => c.fn === "post")).with_card).toBeUndefined();
     const foreign = run("server/createInstance", `{ slug = "my-app", plan = "pro", idempotencyKey = "${KEY}" }`, {
       "/v1/tenants": {
         status: 202,
