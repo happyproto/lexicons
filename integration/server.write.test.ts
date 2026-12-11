@@ -584,7 +584,7 @@ describe("server.setStorageLimit", () => {
     limit: { mode: "uncapped", gb: 250 },
     max_gb: 250,
     price_usd_per_gb_second: "0.00000006",
-    overage: { period: { start: "2027-03-01", end: "2027-04-01" }, gb_seconds: 0, billable_gb_seconds: 0, usd: 0, charged: false },
+    overage: { period: { start: "2027-03-14T09:30:00Z", end: "2027-04-14T09:30:00Z", basis: "subscription" }, gb_seconds: 0, billable_gb_seconds: 0, usd: 0, charged: false },
   };
 
   test("sends the limit and the price agreed to, and answers with the new storage", async () => {

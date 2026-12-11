@@ -187,19 +187,28 @@
     },
     "period": {
       "type": "object",
-      "description": "The billing period: the calendar month in UTC until accounts have their own.",
+      "description": "The period storage past the plan is billed over: the subscription's current period, or the calendar month in UTC for a project without one.",
       "required": [
         "start",
-        "end"
+        "end",
+        "basis"
       ],
       "properties": {
         "start": {
           "type": "string",
-          "description": "The period's first day, YYYY-MM-DD."
+          "format": "datetime"
         },
         "end": {
           "type": "string",
-          "description": "The first day after the period, YYYY-MM-DD."
+          "format": "datetime",
+          "description": "When the period ends: the next one's start."
+        },
+        "basis": {
+          "type": "string",
+          "knownValues": [
+            "calendar",
+            "subscription"
+          ]
         }
       }
     }

@@ -1860,7 +1860,11 @@ function records.storage(body)
     overage = {
       optedInAt = records.only(over.opted_in_at, "string"),
       billableFrom = records.only(over.billable_from, "string"),
-      period = { start = records.only(period.start, "string"), ["end"] = records.only(period["end"], "string") },
+      period = {
+        start = records.only(period.start, "string"),
+        ["end"] = records.only(period["end"], "string"),
+        basis = period.basis == "subscription" and "subscription" or "calendar",
+      },
       gbSeconds = records.only(over.gb_seconds, "number") or 0,
       billableGbSeconds = records.only(over.billable_gb_seconds, "number") or 0,
       cents = math.floor(usd * 100 + 0.5),

@@ -525,7 +525,7 @@ describe("server.getStorage", () => {
       overage: {
         opted_in_at: "2027-02-10T15:00:00Z",
         billable_from: "2027-03-01T00:00:00Z",
-        period: { start: "2027-03-01", end: "2027-04-01" },
+        period: { start: "2027-03-14T09:30:00Z", end: "2027-04-14T09:30:00Z", basis: "subscription" },
         gb_seconds: 900000,
         billable_gb_seconds: 900000,
         usd: 0.054,
@@ -544,7 +544,7 @@ describe("server.getStorage", () => {
       overage: {
         optedInAt: "2027-02-10T15:00:00Z",
         billableFrom: "2027-03-01T00:00:00Z",
-        period: { start: "2027-03-01", end: "2027-04-01" },
+        period: { start: "2027-03-14T09:30:00Z", end: "2027-04-14T09:30:00Z", basis: "subscription" },
         gbSeconds: 900000,
         billableGbSeconds: 900000,
         cents: 5,
