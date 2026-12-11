@@ -1838,6 +1838,47 @@ function records.account(body)
     source = records.only(body.source, "string"),
   }
 end
+
+-- An instance's storage, as /tenants/:id/storage answers it, mapped to
+-- at.happyproto.server.getStorage#storage. Here rather than a block of its
+-- own: the prelude is at Lua's 200-local limit.
+function records.storage(body)
+  local limit = type(body.limit) == "table" and body.limit or {}
+  local over = type(body.overage) == "table" and body.overage or {}
+  local period = type(over.period) == "table" and over.period or {}
+  local usd = records.only(over.usd, "number") or 0
+  return {
+    includedGb = records.only(body.included_gb, "number") or 0,
+    limit = {
+      mode = records.only(limit.mode, "string") or "plan",
+      gb = records.only(limit.gb, "number") or 0,
+    },
+    maxGb = records.only(body.max_gb, "number") or 0,
+    usedBytes = records.only(body.used_bytes, "number"),
+    usedAt = records.only(body.used_at, "string"),
+    pricePerGbSecondUsd = records.only(body.price_usd_per_gb_second, "string") or "",
+    overage = {
+      optedInAt = records.only(over.opted_in_at, "string"),
+      billableFrom = records.only(over.billable_from, "string"),
+      period = { start = records.only(period.start, "string"), ["end"] = records.only(period["end"], "string") },
+      gbSeconds = records.only(over.gb_seconds, "number") or 0,
+      billableGbSeconds = records.only(over.billable_gb_seconds, "number") or 0,
+      cents = math.floor(usd * 100 + 0.5),
+      charged = over.charged == true,
+    },
+  }
+end
+
+-- Refusals only the storage route gives, each a fixed literal or a message
+-- built from numbers there; anything else as provisioner_failure maps it.
+records.STORAGE_REFUSALS = { InvalidLimit = true, PriceChanged = true, StorageBelowUsage = true, TrialStorage = true }
+
+function records.storage_failure(status, body)
+  if type(body) == "table" and records.STORAGE_REFUSALS[body.error] and type(body.message) == "string" then
+    return failure(body.error, body.message)
+  end
+  return provisioner_failure(status, body)
+end
 -- @endblock
 
 -- @block metrics
