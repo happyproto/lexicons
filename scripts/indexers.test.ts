@@ -581,7 +581,11 @@ describe("software.release.version", () => {
     expect(jobs(calls)).toEqual([]);
   });
 
-  for (const rkey of ["probe", "probe:1.1.0", "probe.1.1.0:x", "Probe.1.1.0", "probe.v1.1.0", ".1.1.0", "probe."]) {
+  it("takes a colon key", () => {
+    expect(index(VERSION_SCRIPT, { ...event, rkey: "probe:1.1.0" }).out).not.toBeNull();
+  });
+
+  for (const rkey of ["probe", "probe:1.1.0:x", "probe.1.1.0:x", "Probe.1.1.0", "probe.v1.1.0", ".1.1.0", "probe."]) {
     it(`skips the key ${rkey}`, () => {
       const { out, calls } = index(VERSION_SCRIPT, { ...event, rkey });
       expect(out).toBeNull();
@@ -730,14 +734,18 @@ describe("software.release.channel", () => {
     expect(index(CHANNEL_SCRIPT, { ...event, record: channel({ name: "beta" }) }).out).toBeNull();
   });
 
-  it("skips one that names its channel in the old name field", () => {
+  it("takes one that names its channel in the published lexicon's name field", () => {
     const record = `{ project = "${PROJECT_URI}", name = "latest", version = { uri = "${VERSION_URI}", cid = "bafyversion" } }`;
-    expect(index(CHANNEL_SCRIPT, { ...event, record }).out).toBeNull();
+    expect(index(CHANNEL_SCRIPT, { ...event, record }).out).toBe(true);
   });
 
-  it("skips a key that is not name.channel", () => {
+  it("takes a colon key", () => {
+    expect(index(CHANNEL_SCRIPT, { ...event, rkey: "probe:latest" }).out).toBe(true);
+  });
+
+  it("skips a key that is not name:channel or name.channel", () => {
     expect(index(CHANNEL_SCRIPT, { ...event, rkey: "probe" }).out).toBeNull();
-    expect(index(CHANNEL_SCRIPT, { ...event, rkey: "probe:latest" }).out).toBeNull();
+    expect(index(CHANNEL_SCRIPT, { ...event, rkey: "probe:latest:x" }).out).toBeNull();
   });
 
   it("skips one whose project is not its key's", () => {

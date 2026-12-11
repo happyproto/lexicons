@@ -57,7 +57,7 @@ function handle(input, ctx)
     )
   end
 
-  local from_row = db.get(uri_of(caller, VERSION, release_rkey(name, from)))
+  local from_row = release.row(caller, VERSION, name, from)
   local manifest = from_row and (from_row.record or {}).manifest
   if type(manifest) ~= "table" or type(manifest.uri) ~= "string" or type(manifest.cid) ~= "string" then
     return failure("VersionNotFound", "fromVersion is not an indexed version of your project")
@@ -73,7 +73,7 @@ function handle(input, ctx)
 
   -- A version never changes once published. One already on this manifest is
   -- an earlier call of this one that failed part-way.
-  local existing = db.get(uri_of(caller, VERSION, release_rkey(name, version)))
+  local existing = release.row(caller, VERSION, name, version)
   if existing and not same_ref((existing.record or {}).manifest, manifest) then
     return failure("VersionExists", "that version is already published; publish a new one")
   end
@@ -121,15 +121,22 @@ function handle(input, ctx)
       version = version,
       manifest = manifest,
       changelog = out.changelog and out.changelog.uri or nil,
-    }, { rkey = release_rkey(name, version) })
+    }, { rkey = release.key(name, version) })
     if not out.version then return refused("version", err) end
   end
 
   if track then
-    out.channel, err = caller_write("put", uri_of(caller, CHANNEL, release_rkey(name, track)), {
+    -- An existing channel keeps the key it has: moving it would mean deleting
+    -- the old record, which the index takes as the channel being removed.
+    local channel_row = release.row(caller, CHANNEL, name, track)
+    local channel_at = channel_row and channel_row.uri or uri_of(caller, CHANNEL, release.key(name, track))
+    out.channel, err = caller_write("put", channel_at, {
       ["$type"] = CHANNEL,
       project = project_uri,
       channel = track,
+      -- The published lexicon names the channel `name`; `channel` keeps the
+      -- record readable by registries from before it.
+      name = track,
       version = { uri = out.version.uri, cid = out.version.cid },
     }, {})
     if not out.channel then return refused("channel", err) end

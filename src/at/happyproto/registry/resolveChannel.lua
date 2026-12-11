@@ -18,10 +18,10 @@ function handle(input, ctx)
 
   local did, name, channel = input.did, input.name, input.channel
   local row = is_did(did) and is_project_name(name) and is_channel_name(channel)
-    and db.get(uri_of(did, CHANNEL, release_rkey(name, channel))) or nil
+    and release.row(did, CHANNEL, name, channel) or nil
   -- A record whose own channel disagrees with its key is no channel, as
   -- getProject leaves it out too, and nor is one the publisher deleted.
-  if not row or type(row.record) ~= "table" or row.record.channel ~= channel
+  if not row or type(row.record) ~= "table" or (row.record.name or row.record.channel) ~= channel
     or channel_deleted(our_did, did, name, channel) or not live_sidecar(our_did, did, name) then
     return failure("ChannelNotFound", "the project has no channel of that name indexed")
   end

@@ -3,32 +3,32 @@
   "id": "software.release.manifest",
   "defs": {
     "main": {
-      "type": "record",
-      "description": "An immutable collection of release artifacts. Written once and never updated: all facts (artifact digests, sizes, locations) are fixed at creation. Lifecycle changes use software.release.status records and software.release.channel moves. Any update to an existing release record is treated by indexers as a probable-compromise signal. Valid only when this record's DID matches the referenced project's DID.",
+      "description": "An immutable record that lists the artifacts for a software release. Artifact digests, sizes, and locations are fixed when the manifest is created. Publishers MUST create a new manifest rather than edit an existing one. An update to an existing manifest is a possible sign of compromise. The manifest MUST be published in the same repository as the project it references.",
       "key": "tid",
       "record": {
-        "type": "object",
+        "properties": {
+          "artifacts": {
+            "description": "Typed release artifact fragments. Distribution and integrity rules are specified by each artifact's schema.",
+            "items": {
+              "closed": false,
+              "refs": [],
+              "type": "union"
+            },
+            "type": "array"
+          },
+          "project": {
+            "description": "The software.release.project this release belongs to. Must be same-DID.",
+            "format": "at-uri",
+            "type": "string"
+          }
+        },
         "required": [
           "project",
           "artifacts"
         ],
-        "properties": {
-          "project": {
-            "type": "string",
-            "format": "at-uri",
-            "description": "The software.release.project this release belongs to. Must be same-DID."
-          },
-          "artifacts": {
-            "type": "array",
-            "items": {
-              "type": "union",
-              "refs": [],
-              "closed": false
-            },
-            "description": "Typed release artifact fragments. Distribution and integrity rules are specified by each artifact's schema."
-          }
-        }
-      }
+        "type": "object"
+      },
+      "type": "record"
     }
   }
 }

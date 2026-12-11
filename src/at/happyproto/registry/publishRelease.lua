@@ -93,7 +93,7 @@ function handle(input, ctx)
     -- A version never changes once published. One already there with this
     -- very artifact is an earlier call of this one that failed part-way, and
     -- only its channel is left to move.
-    version_row = db.get(uri_of(caller, VERSION, release_rkey(name, version)))
+    version_row = release.row(caller, VERSION, name, version)
     if version_row then
       local ref = (version_row.record or {}).manifest
       local manifest = type(ref) == "table" and type(ref.uri) == "string" and db.get(ref.uri) or nil
@@ -170,14 +170,21 @@ function handle(input, ctx)
       version = version,
       manifest = { uri = out.manifest.uri, cid = out.manifest.cid },
       changelog = out.changelog and out.changelog.uri or nil,
-    }, { rkey = release_rkey(name, version) })
+    }, { rkey = release.key(name, version) })
     if not out.version then return refused("version", err) end
   end
 
-  out.channel, err = caller_write("put", uri_of(caller, CHANNEL, release_rkey(name, track)), {
+  -- An existing channel keeps the key it has: moving it would mean deleting
+  -- the old record, which the index takes as the channel being removed.
+  local channel_row = release.row(caller, CHANNEL, name, track)
+  local channel_at = channel_row and channel_row.uri or uri_of(caller, CHANNEL, release.key(name, track))
+  out.channel, err = caller_write("put", channel_at, {
     ["$type"] = CHANNEL,
     project = project_uri,
     channel = track,
+    -- The published lexicon names the channel `name`; `channel` keeps the
+    -- record readable by registries from before it.
+    name = track,
     version = { uri = out.version.uri, cid = out.version.cid },
   }, {})
   if not out.channel then return refused("channel", err) end
