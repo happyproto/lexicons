@@ -465,6 +465,22 @@ describe("server.getRecordsUsage", () => {
     expect(sent[0].query).toEqual({ period: "current" });
   });
 
+  test("carries a card-free trial's cap", async () => {
+    await provisioner.script("GET", path, 200, {
+      period: { start: "2026-12-01", end: "2027-01-01" },
+      tier: "hobby",
+      included: { live: 100000, backfill: 1000000 },
+      trial_cap: { live: 100000, backfill: 1000000 },
+      totals: { live_actual: 150000, live_billable: 3333, backfill: 0, store_pass: 0, retry: 0, unknown: 0 },
+      capped_days: [],
+      days: [],
+      source: "tenant_ingest",
+    });
+    const out = await ok(server("getRecordsUsage"), "customer", { params: { id: RUNNING_ID } });
+    expect(out.trialCap).toEqual({ live: 100000, backfill: 1000000 });
+    expect(out.totals.liveActual).toBe(150000);
+  });
+
   test("a bad id is InvalidRequest", async () => {
     await fails(server("getRecordsUsage"), "customer", "InvalidRequest", { params: { id: "../plans" } });
   });
