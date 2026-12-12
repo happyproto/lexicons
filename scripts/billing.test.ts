@@ -682,7 +682,7 @@ describe("per-project billing on actor.getAccount", () => {
     const { out } = run(
       "actor/getAccount",
       "{}",
-      account(`, billing = { status = "none", billing_model = "project", projects = {
+      account(`, billing = { status = "none", billing_model = "project", trial_available = false, projects = {
         { tenant_id = "${ID}", slug = "my-app", status = "past_due", plan = "pro", trial_ends_at = "nope",
           current_period_end = "2026-12-21T15:00:00Z", cancel_at_period_end = true,
           action_required = { invoice_url = "https://invoice.stripe.com/i/x" }, recovery = { available = true },
@@ -728,11 +728,20 @@ describe("per-project billing on actor.getAccount", () => {
       },
     ]);
     expect(out.billing.billingModel).toBe("project");
+    expect(out.billing.trialAvailable).toBe(false);
     expect(out.billing.reservations).toEqual([
       { id: OTHER, slug: "next", plan: "starter", expiresAt: "2026-12-12T15:00:00Z", closing: false, checkoutUrl: "https://checkout.stripe.com/c/pay/cs_test_n" },
       { id: ID, slug: "late", plan: "pro", expiresAt: "2026-12-12T15:00:00Z", closing: true },
       { id: ID, slug: "elsewhere", plan: "pro", expiresAt: "2026-12-12T15:00:00Z", closing: false },
     ]);
+  });
+
+  it("passes trial_available through as a boolean, and leaves anything else out", () => {
+    const read = (v: string) => run("actor/getAccount", "{}", account(`, billing = { status = "none", billing_model = "project"${v} }`)).out.billing;
+    expect(read(", trial_available = true").trialAvailable).toBe(true);
+    expect(read(", trial_available = false").trialAvailable).toBe(false);
+    expect(read(', trial_available = "yes"').trialAvailable).toBeUndefined();
+    expect(read("").trialAvailable).toBeUndefined();
   });
 });
 

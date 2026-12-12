@@ -298,6 +298,10 @@
             "project"
           ],
           "description": "project: each project has its own subscription, in projects, and the account-level status, plans and discountStage don't apply."
+        },
+        "trialAvailable": {
+          "type": "boolean",
+          "description": "Per-project billing: the owner's next project gets the 14-day free trial. Once used it stays false, so a deleted project's trial isn't given again."
         }
       }
     },

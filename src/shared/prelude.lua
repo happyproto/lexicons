@@ -748,6 +748,12 @@ function billing.public(b, ctx)
   if type(b) ~= "table" then
     return nil
   end
+  -- Per-project billing: whether the owner's next project gets the free
+  -- trial. Set once and never cleared; absent when the provisioner doesn't say.
+  local trial_available = nil
+  if type(b.trial_available) == "boolean" then
+    trial_available = b.trial_available
+  end
   local plans = {}
   local listed = b.plans_on_subscription
   if type(listed) == "table" then
@@ -808,6 +814,7 @@ function billing.public(b, ctx)
     -- projects waiting on their own Checkout. Empty on the account model.
     -- "migrating" reads as the account model until its rules are built.
     billingModel = b.billing_model == "project" and "project" or "account",
+    trialAvailable = trial_available,
     projects = billing.projects(b.projects, ctx),
     reservations = billing.reservations(b.reservations, ctx),
   }
