@@ -5,6 +5,9 @@
 -- Customers only. The provisioner re-checks the card, then asks Stripe; the
 -- subscription stays paused until the first payment clears, and the reply
 -- is the account's billing as it stands. No card yet is CardRequired.
+--
+-- On per-project billing every paused project is resumed, and the reply is
+-- the billing object all the same.
 
 -- @prelude gate, validate, provisioner, billing
 

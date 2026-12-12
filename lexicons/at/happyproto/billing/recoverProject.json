@@ -1,0 +1,253 @@
+{
+  "lexicon": 1,
+  "id": "at.happyproto.billing.recoverProject",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Start a Stripe Checkout that replaces one project's subscription whose pinned card failed, on per-project billing: the same plan, no trial, a new card, charged now. Stripe sends the caller back to the project's page, which confirms it with billing.confirmCheckout. Customers only.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "id",
+            "idempotencyKey"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "The project's id."
+            },
+            "idempotencyKey": {
+              "type": "string",
+              "description": "A UUID the client generates once per request and resends on every retry of it. Only a success is kept against it: after a refusal, retrying with the same key runs the request again."
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "url"
+          ],
+          "properties": {
+            "url": {
+              "type": "string",
+              "format": "uri",
+              "description": "Stripe's hosted Checkout page."
+            },
+            "expiresAt": {
+              "type": "string",
+              "format": "datetime",
+              "description": "When the Checkout stops accepting payment."
+            },
+            "sessionId": {
+              "type": "string",
+              "description": "The Checkout Session id, which Stripe puts on the return URL; the dashboard checks the two match."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "AuthRequired",
+          "description": "This endpoint requires an authenticated caller."
+        },
+        {
+          "name": "Forbidden",
+          "description": "The caller is not a HappyProto customer, or the provisioner refused them."
+        },
+        {
+          "name": "InvalidRequest",
+          "description": "idempotencyKey is missing or malformed, or the provisioner refused the request as malformed."
+        },
+        {
+          "name": "NotFound",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "InvalidSlug",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "SlugTaken",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "NotEntitled",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "InstanceLimit",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "NoCapacity",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "OperationInProgress",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "AccountSuspended",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "PlanNotOffered",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "PaymentRequired",
+          "description": "No subscription covers this yet: start a Checkout (billing.createCheckout)."
+        },
+        {
+          "name": "AlreadySubscribed",
+          "description": "The account already has a subscription: create the instance directly."
+        },
+        {
+          "name": "CardRequired",
+          "description": "A trial without a card covers one instance: add a card (billing.createPortalSession) for more."
+        },
+        {
+          "name": "BillingHold",
+          "description": "The account is on hold (its trial ended without a card, or payments failed) until its card is added or fixed."
+        },
+        {
+          "name": "TrialPoolFull",
+          "description": "Every trial place without a card is taken: a Checkout with withCard starts now."
+        },
+        {
+          "name": "PlanNeedsCard",
+          "description": "A free trial without a card is on Hobby: add a card (billing.createPortalSession, or a Checkout with withCard) to choose another plan."
+        },
+        {
+          "name": "PlanRequired",
+          "description": "Only a free trial without a card may leave the plan out: name one."
+        },
+        {
+          "name": "TrialCapReached",
+          "description": "The instance passed the free trial's Hobby allowance and was stopped: add a card to start it again."
+        },
+        {
+          "name": "CheckoutNotComplete",
+          "description": "Stripe hasn't finished the Checkout yet. Retry shortly; the same idempotencyKey may be reused, since a refusal releases it."
+        },
+        {
+          "name": "CheckoutExpired",
+          "description": "The Checkout expired. Start another."
+        },
+        {
+          "name": "NoBillingAccount",
+          "description": "The account has no billing account yet: start a Checkout first."
+        },
+        {
+          "name": "NoSubscription",
+          "description": "The account has a billing account but no plan running, so there is nothing to cancel."
+        },
+        {
+          "name": "PaymentFailed",
+          "description": "The card was declined. Updating the card and retrying pays the same open invoice."
+        },
+        {
+          "name": "PaymentActionRequired",
+          "description": "The bank wants the payment confirmed (3D Secure); Stripe emails the owner a link."
+        },
+        {
+          "name": "BillingInProgress",
+          "description": "Another resume or Checkout start for the account is running. Try again shortly."
+        },
+        {
+          "name": "CardChanged",
+          "description": "The card changed during the charge attempts. Retry."
+        },
+        {
+          "name": "ClosedBetaNotBilling",
+          "description": "A closed-beta account asked for a Checkout before closed-beta billing has started."
+        },
+        {
+          "name": "RecoveryNotAvailable",
+          "description": "There is no failed payment on a pinned card to recover."
+        },
+        {
+          "name": "CheckoutInProgress",
+          "description": "Another Checkout for the account is running. Try again shortly."
+        },
+        {
+          "name": "BillingProviderError",
+          "description": "Stripe could not complete the request. Try again shortly."
+        },
+        {
+          "name": "RecoveryRefunded",
+          "description": "Confirming a recovery found the account already up to date (the old subscription was paid meanwhile, or another recovery landed), so this payment was refunded and its subscription cancelled."
+        },
+        {
+          "name": "RecoveryPending",
+          "description": "A recovery Checkout was completed but couldn't be taken on yet, so no new one opens. Try again in a minute."
+        },
+        {
+          "name": "RecoveryNeedsSupport",
+          "description": "The account's closed-beta discount can't be carried to a new subscription automatically; support handles it."
+        },
+        {
+          "name": "BillingUnavailable",
+          "description": "Billing is switched off, or unavailable for now."
+        },
+        {
+          "name": "InvalidCode",
+          "description": "No such waitlist code."
+        },
+        {
+          "name": "CodeUsed",
+          "description": "That waitlist code has been used."
+        },
+        {
+          "name": "CodeExpired",
+          "description": "That waitlist code has expired."
+        },
+        {
+          "name": "RecoveryInProgress",
+          "description": "This project's card update is still open. Finish or close it first."
+        },
+        {
+          "name": "ProjectBilling",
+          "description": "The account is on per-project billing: use the project's own billing (billing.subscribeProject, billing.recoverProject, or a cancel naming the project)."
+        },
+        {
+          "name": "InviteRequired",
+          "description": "The caller is on a project's team but not invited as a customer."
+        },
+        {
+          "name": "NotRequired",
+          "description": "The project isn't billed (not on per-project billing, exempt or comped), so it has nothing to subscribe to."
+        },
+        {
+          "name": "TooEarly",
+          "description": "Subscribing a closed-beta project opens closer to closed-beta billing's start."
+        },
+        {
+          "name": "TooManyReservations",
+          "description": "The account already has the most projects waiting on their own Checkout: finish or cancel one first."
+        },
+        {
+          "name": "ProjectNotCreated",
+          "description": "The project's Checkout was paid, but the project couldn't be created, so the payment is being refunded."
+        },
+        {
+          "name": "SubscriptionNotUsable",
+          "description": "The Checkout was paid, but its subscription can't be used; staff refund it."
+        },
+        {
+          "name": "ReservationPaid",
+          "description": "The project's Checkout was paid before it could be cancelled, so the project was created instead."
+        },
+        {
+          "name": "Upstream",
+          "description": "The provisioner is unreachable, not configured, or answered with an error it does not explain to callers."
+        }
+      ]
+    }
+  }
+}

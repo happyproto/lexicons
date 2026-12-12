@@ -662,13 +662,31 @@ billing.ERRORS = {
   InvalidCode = "That waitlist code doesn't exist.",
   CodeUsed = "That waitlist code has been used.",
   CodeExpired = "That waitlist code has expired.",
+  NotRequired = "This project isn't billed, so it has nothing to subscribe to.",
+  TooEarly = "Subscribing opens closer to the closed beta's billing start.",
+  TooManyReservations = "Finish or cancel a project awaiting payment before starting another.",
+  ProjectNotCreated = "The payment went through, but the project couldn't be created, so it's being refunded. Try again in a few minutes.",
+  SubscriptionNotUsable = "The payment went through, but the subscription can't be used. Support will refund it and be in touch.",
+  ReservationPaid = "This project was paid for, so it's been created.",
+  ProjectBilling = "This account bills each project on its own. Use the project's billing instead.",
+  InviteRequired = "Creating projects needs a beta invite.",
+  RecoveryInProgress = "This project's card update is still open. Finish or close it first.",
 }
+
+-- A plan change on a project whose subscription isn't trialing or active
+-- answers PaymentRequired with checkout false: its payment needs fixing,
+-- not a new subscription.
+billing.FIX_PAYMENT = "Fix this project's payment before changing its plan."
 
 --- A refusal mapped to a failure table: a billing.ERRORS code with our
 --- message for it, otherwise whatever provisioner_failure makes of it.
 function billing.failure(status, decoded)
   if type(status) == "number" and status >= 400 and type(decoded) == "table"
     and type(decoded.error) == "string" and billing.ERRORS[decoded.error] then
+    if decoded.error == "PaymentRequired" and type(decoded.details) == "table"
+      and decoded.details.checkout == false then
+      return failure("PaymentRequired", billing.FIX_PAYMENT)
+    end
     return failure(decoded.error, billing.ERRORS[decoded.error])
   end
   return provisioner_failure(status, decoded)
@@ -730,6 +748,12 @@ function billing.public(b, ctx)
   if type(b) ~= "table" then
     return nil
   end
+  -- Per-project billing: whether the owner's next project gets the free
+  -- trial. Set once and never cleared; absent when the provisioner doesn't say.
+  local trial_available = nil
+  if type(b.trial_available) == "boolean" then
+    trial_available = b.trial_available
+  end
   local plans = {}
   local listed = b.plans_on_subscription
   if type(listed) == "table" then
@@ -786,7 +810,98 @@ function billing.public(b, ctx)
     -- A trial without a card runs every instance at Hobby's resources and limits.
     clamped = b.clamped == true,
     plans = json.to_array(plans),
+    -- Per-project billing: each live project's own subscription, and the
+    -- projects waiting on their own Checkout. Empty on the account model.
+    -- "migrating" reads as the account model until its rules are built.
+    billingModel = b.billing_model == "project" and "project" or "account",
+    trialAvailable = trial_available,
+    projects = billing.projects(b.projects, ctx),
+    reservations = billing.reservations(b.reservations, ctx),
   }
+end
+
+--- A create waiting on the project's own Checkout (202 from POST
+--- /v1/tenants): `{reservation, checkout}`, or nil unless both are whole.
+function billing.reserved(body, ctx)
+  local r, c = body.reservation, body.checkout
+  if type(r) ~= "table" or type(c) ~= "table" then return nil end
+  local id = billing.id(r.id)
+  local url = billing.url(ctx, c.url)
+  local session = type(c.session_id) == "string" and c.session_id:match("^cs_[%w_]+$") and c.session_id or nil
+  if not id or not url or not session or not billing.text(r.slug) or not billing.text(r.plan) then
+    return nil
+  end
+  return {
+    reservation = { id = id, slug = r.slug, plan = r.plan, expiresAt = billing.time(r.expires_at) },
+    checkout = { url = url, sessionId = session, expiresAt = billing.time(c.expires_at) },
+  }
+end
+
+--- A provisioner id, or nil.
+function billing.id(v)
+  if type(v) ~= "string" then return nil end
+  return v:match("^%x%x%x%x%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%x%x%x%x%x%x%x%x$") and v or nil
+end
+
+--- A project's hold: `{reason, at?, dataKeptUntil?}`, or nil.
+function billing.project_hold(h)
+  if type(h) ~= "table" or not billing.HOLD_REASONS[h.reason] then return nil end
+  return { reason = h.reason, at = billing.time(h.at), dataKeptUntil = billing.time(h.data_kept_until) }
+end
+
+--- Each live project's own subscription: `{id, slug, status,
+--- cancelAtPeriodEnd, recoveryAvailable, comped, discounted, plan?,
+--- trialEndsAt?, currentPeriodEnd?, actionRequired?, hold?,
+--- unsubscribedAt?}`. A project with no subscription has status "none".
+function billing.projects(list, ctx)
+  local out = {}
+  if type(list) ~= "table" then return json.to_array(out) end
+  for _, p in ipairs(list) do
+    local id = type(p) == "table" and billing.id(p.tenant_id) or nil
+    if id and billing.text(p.slug) then
+      local a = p.action_required
+      local invoice = type(a) == "table" and billing.url(ctx or {}, a.invoice_url) or nil
+      out[#out + 1] = {
+        id = id,
+        slug = p.slug,
+        status = billing.text(p.status) or "none",
+        plan = billing.text(p.plan),
+        trialEndsAt = billing.time(p.trial_ends_at),
+        currentPeriodEnd = billing.time(p.current_period_end),
+        cancelAtPeriodEnd = p.cancel_at_period_end == true,
+        actionRequired = invoice and { invoiceUrl = invoice } or nil,
+        recoveryAvailable = type(p.recovery) == "table" and p.recovery.available == true,
+        hold = billing.project_hold(p.hold),
+        unsubscribedAt = billing.time(p.unsubscribed_at),
+        comped = p.comped == true,
+        discounted = p.discounted == true,
+      }
+    end
+  end
+  return json.to_array(out)
+end
+
+--- Projects waiting on their own Checkout: `{id, slug, plan, expiresAt,
+--- closing, checkoutUrl?}`. A closing one's Checkout no longer takes payment.
+function billing.reservations(list, ctx)
+  local out = {}
+  if type(list) ~= "table" then return json.to_array(out) end
+  for _, r in ipairs(list) do
+    local id = type(r) == "table" and billing.id(r.id) or nil
+    local expires = id and billing.time(r.expires_at) or nil
+    if expires and billing.text(r.slug) and billing.text(r.plan) then
+      local closing = r.closing == true
+      out[#out + 1] = {
+        id = id,
+        slug = r.slug,
+        plan = r.plan,
+        expiresAt = expires,
+        closing = closing,
+        checkoutUrl = not closing and billing.url(ctx or {}, r.checkout_url) or nil,
+      }
+    end
+  end
+  return json.to_array(out)
 end
 -- @endblock
 

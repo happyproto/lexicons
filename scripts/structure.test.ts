@@ -210,6 +210,7 @@ const GATE_EXCEPTIONS: Record<string, Gate> = {
   // Customers only, with InviteRequired for a project member.
   "at/happyproto/server/createInstance": "members.gate_invited",
   "at/happyproto/billing/createCheckout": "members.gate_invited",
+  "at/happyproto/billing/subscribeProject": "members.gate_invited",
 };
 
 /** Directory under at/happyproto/ -> the gate its handlers must open with. */
