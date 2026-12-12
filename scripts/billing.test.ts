@@ -813,6 +813,18 @@ describe("billing.subscribeProject", () => {
         }).out.error,
       ).toBe(code);
     }
+    const twice = run("billing/subscribeProject", `{ id = "${ID}", idempotencyKey = "${KEY}" }`, {
+      [`/v1/billing/projects/${ID}/subscribe`]: { status: 409, body: refusal("AlreadySubscribed") },
+    });
+    expect(twice.out.message).toBe("This project already has a subscription.");
+    const member = run("billing/subscribeProject", `{ id = "${ID}", idempotencyKey = "${KEY}" }`, {
+      "?member_did=did%3Aplc%3Aalice": { status: 200, body: `{ tenants = { { id = "t1" } } }` },
+    }, { customer: false });
+    expect(member.out.error).toBe("InviteRequired");
+    const uninvited = run("billing/subscribeProject", `{ id = "${ID}", idempotencyKey = "${KEY}" }`, {
+      [`/v1/billing/projects/${ID}/subscribe`]: { status: 403, body: refusal("InviteRequired") },
+    });
+    expect(uninvited.out.message).toBe("Subscribing a project needs a beta invite.");
     const bad = run("billing/subscribeProject", `{ id = "../x", idempotencyKey = "${KEY}" }`);
     expect(bad.out.error).toBe("InvalidRequest");
     expect(bad.calls.filter((c) => c.fn === "post")).toEqual([]);

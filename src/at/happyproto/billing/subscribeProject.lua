@@ -13,6 +13,17 @@
 
 -- @prelude gate, validate, provisioner, members, billing
 
+-- Refusals worded for one project rather than the account.
+local WORDS = {
+  AlreadySubscribed = "This project already has a subscription.",
+  InviteRequired = "Subscribing a project needs a beta invite.",
+}
+
+local function worded(f)
+  if WORDS[f.error] then return failure(f.error, WORDS[f.error]) end
+  return f
+end
+
 function handle(input, ctx)
   local refused = members.gate_invited(ctx)
   if refused then return refused end
@@ -28,7 +39,7 @@ function handle(input, ctx)
     input.idempotencyKey, members.INVITED_HEADERS)
   local url = type(body) == "table" and billing.url(ctx, body.url) or nil
   if status ~= 200 or not url then
-    return billing.failure(status, body)
+    return worded(billing.failure(status, body))
   end
   local session = type(body.session_id) == "string" and body.session_id:match("^cs_[%w_]+$") and body.session_id or nil
   return { url = url, sessionId = session, expiresAt = billing.time(body.expires_at) }
