@@ -277,6 +277,14 @@ describe("billing.confirmCheckout", () => {
       expect(out.error).toBe(code);
     }
   });
+
+  it("says a second Checkout for a subscribed project is refunded", () => {
+    const { out } = run("billing/confirmCheckout", input(), {
+      "/v1/billing/checkout/confirm": { status: 409, body: refusal("AlreadySubscribed", "duplicate") },
+    });
+    expect(out.error).toBe("AlreadySubscribed");
+    expect(out.message).toContain("refunded in full");
+  });
 });
 
 describe("billing.createPortalSession", () => {
@@ -529,6 +537,27 @@ describe("billing refusals on instance changes", () => {
       expect(out.error).toBe(code);
     }
   });
+
+  it("a plan change on a project whose payment failed asks for the payment to be fixed", () => {
+    const { out } = run("server/updateInstance", `{ id = "${ID}", plan = "pro", idempotencyKey = "${KEY}" }`, {
+      [`patch /v1/tenants/${ID}`]: {
+        status: 402,
+        body: `{ error = "PaymentRequired", message = "x", details = { checkout = false, project = "${ID}", status = "past_due" } }`,
+      },
+      [`get /v1/tenants/${ID}`]: { status: 200, body: `{ tenant = { id = "${ID}", owner_did = "did:plc:alice" } }` },
+    });
+    expect(out.error).toBe("PaymentRequired");
+    expect(out.message).toBe("Fix this project's payment before changing its plan.");
+  });
+
+  it("a create passes TrialPoolFull and InstanceLimit through", () => {
+    for (const code of ["TrialPoolFull", "InstanceLimit"]) {
+      const { out } = run("server/createInstance", `{ slug = "my-app", plan = "hobby", idempotencyKey = "${KEY}" }`, {
+        "/v1/tenants": { status: 409, body: refusal(code) },
+      });
+      expect(out.error).toBe(code);
+    }
+  });
 });
 
 describe("server.listPlans", () => {
@@ -773,6 +802,7 @@ describe("billing.subscribeProject", () => {
       [409, "TooEarly"],
       [409, "NotRequired"],
       [409, "CheckoutInProgress"],
+      [409, "RecoveryInProgress"],
       [400, "PlanNotOffered"],
       [403, "AccountSuspended"],
       [404, "NotFound"],

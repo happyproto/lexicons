@@ -27,6 +27,11 @@ function handle(input, ctx)
   -- The provisioner answers with the billing object itself.
   local state = status == 200 and billing.public(body, ctx) or nil
   if not state then
+    -- A second Checkout for a project that already has a subscription: the
+    -- provisioner cancels and refunds it.
+    if status == 409 and type(body) == "table" and body.error == "AlreadySubscribed" then
+      return failure("AlreadySubscribed", "This project already has a subscription, so this payment is refunded in full.")
+    end
     return billing.failure(status, body)
   end
   return { billing = state }

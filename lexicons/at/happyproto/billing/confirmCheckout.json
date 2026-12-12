@@ -199,6 +199,10 @@
           "description": "That waitlist code has expired."
         },
         {
+          "name": "RecoveryInProgress",
+          "description": "This project's card update is still open. Finish or close it first."
+        },
+        {
           "name": "ProjectBilling",
           "description": "The account is on per-project billing: use the project's own billing (billing.subscribeProject, billing.recoverProject, or a cancel naming the project)."
         },

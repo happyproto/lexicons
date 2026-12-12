@@ -670,13 +670,23 @@ billing.ERRORS = {
   ReservationPaid = "This project was paid for, so it's been created.",
   ProjectBilling = "This account bills each project on its own. Use the project's billing instead.",
   InviteRequired = "Creating projects needs a beta invite.",
+  RecoveryInProgress = "This project's card update is still open. Finish or close it first.",
 }
+
+-- A plan change on a project whose subscription isn't trialing or active
+-- answers PaymentRequired with checkout false: its payment needs fixing,
+-- not a new subscription.
+billing.FIX_PAYMENT = "Fix this project's payment before changing its plan."
 
 --- A refusal mapped to a failure table: a billing.ERRORS code with our
 --- message for it, otherwise whatever provisioner_failure makes of it.
 function billing.failure(status, decoded)
   if type(status) == "number" and status >= 400 and type(decoded) == "table"
     and type(decoded.error) == "string" and billing.ERRORS[decoded.error] then
+    if decoded.error == "PaymentRequired" and type(decoded.details) == "table"
+      and decoded.details.checkout == false then
+      return failure("PaymentRequired", billing.FIX_PAYMENT)
+    end
     return failure(decoded.error, billing.ERRORS[decoded.error])
   end
   return provisioner_failure(status, decoded)
