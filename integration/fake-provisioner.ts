@@ -14,10 +14,10 @@
  *
  * Control routes, all under /__:
  *   POST /__state    seed { tenants?, operations?, plans?, hosts?, staff?, instanceLimit?,
- *                    entitlementMode?, invites?, accountTerms?, termsPrevious?,
+ *                    entitlementMode?, invites?, accountTerms?, accountTermsAt?, termsPrevious?,
  *                    maintenanceUnsubscribed? }. maintenanceUnsubscribed lists
  *                    the DIDs that used a notice's one-click unsubscribe. accountTerms maps a DID to
- *                    the terms version its account accepted at sign-in. termsPrevious is
+ *                    the terms version its account accepted at sign-in, and accountTermsAt to when. termsPrevious is
  *                    {version, until} (TERMS_PREVIOUS_VERSION and TERMS_PREVIOUS_UNTIL): an
  *                    account on that version still counts as accepted before until, and is
  *                    told of the terms to come. invites are rows as the
@@ -110,6 +110,8 @@ function fresh() {
     emailLinks: [] as Json[],
     /** DID -> the terms version its account last accepted at sign-in. */
     accountTerms: {} as Record<string, string>,
+    /** DID -> when its account last accepted, in whole seconds. */
+    accountTermsAt: {} as Record<string, string>,
     /** DID -> its suspension's reason, while staff have it suspended. */
     suspended: {} as Record<string, string>,
     /** DID -> `{plan, queued_at, notified_at}`, its place in the capacity queue. */
@@ -610,6 +612,8 @@ function accountBody(actor: string): Json {
     contact_email: state.contactEmail,
     terms_version: TERMS_VERSION,
     terms_accepted: state.accountTerms[actor] === TERMS_VERSION || onPreviousTerms(actor),
+    terms_accepted_version: state.accountTerms[actor] ?? null,
+    terms_accepted_at: state.accountTermsAt[actor] ?? null,
     deleted_instance_count: inGrace(actor).length,
     deleted_instances: inGrace(actor).map((t) => ({
       id: t.id,
@@ -766,6 +770,7 @@ async function route(req: Request, url: URL, actor: string, body: Json): Promise
     const refused = termsRefusal(body);
     if (refused) return refused;
     state.accountTerms[actor] = TERMS_VERSION;
+    state.accountTermsAt[actor] = wholeSeconds(new Date().toISOString());
     return reply(200, { terms_version: TERMS_VERSION, terms_accepted: true });
   }
 
@@ -863,6 +868,7 @@ async function route(req: Request, url: URL, actor: string, body: Json): Promise
     const refused = termsRefusal(body);
     if (refused) return refused;
     state.accountTerms[actor] = TERMS_VERSION;
+    state.accountTermsAt[actor] = wholeSeconds(new Date().toISOString());
     if (!state.signedUp.includes(actor)) state.signedUp.push(actor);
     return reply(200, { cohort: "open_beta", terms_version: TERMS_VERSION, terms_accepted: true });
   }

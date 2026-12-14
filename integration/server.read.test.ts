@@ -622,6 +622,7 @@ describe("actor.getTerms", () => {
       termsVersion: TERMS.termsVersion,
       accepted: true,
       signedUp: false,
+      acceptedVersion: "beta-2026-10",
       upcoming: { termsVersion: TERMS.termsVersion, effectiveAt: until },
     });
     // On the new terms already: nothing to announce.
@@ -636,6 +637,34 @@ describe("actor.getTerms", () => {
     const out = await ok(GET_TERMS, "customer");
     expect(out.accepted).toBe(false);
     expect(out.upcoming).toBeUndefined();
+  });
+
+  test("the account's latest acceptance is passed on, whichever version it was", async () => {
+    await provisioner.state({
+      accountTerms: { [s.accounts.customer.did]: "beta-2026-10" },
+      accountTermsAt: { [s.accounts.customer.did]: "2026-10-02T15:04:05Z" },
+    });
+    expect(await ok(GET_TERMS, "customer")).toEqual({
+      termsVersion: TERMS.termsVersion,
+      accepted: false,
+      signedUp: false,
+      acceptedVersion: "beta-2026-10",
+      acceptedAt: "2026-10-02T15:04:05Z",
+    });
+  });
+
+  test("a malformed acceptance version or time is never passed on", async () => {
+    const did = s.accounts.customer.did;
+    for (const version of ["", 12, null]) {
+      await provisioner.state({ accountTerms: { [did]: version as string }, accountTermsAt: { [did]: "2026-10-02T15:04:05Z" } });
+      const out = await ok(GET_TERMS, "customer");
+      expect([version, "acceptedVersion" in out, out.acceptedAt]).toEqual([version, false, "2026-10-02T15:04:05Z"]);
+    }
+    for (const at of ["2026-10-02T15:04:05.000Z", "2026-10-02T10:04:05-05:00", "yesterday", "", 12]) {
+      await provisioner.state({ accountTerms: { [did]: "beta-2026-10" }, accountTermsAt: { [did]: at } });
+      const out = await ok(GET_TERMS, "customer");
+      expect([at, out.acceptedVersion, "acceptedAt" in out]).toEqual([at, "beta-2026-10", false]);
+    }
   });
 
   test("a malformed terms_upcoming is never passed on", async () => {

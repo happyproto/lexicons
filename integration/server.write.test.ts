@@ -948,7 +948,9 @@ describe("actor.acceptTerms", () => {
     expect(request.headers["x-actor-did"]).toBe(s.accounts.customer.did);
     expect(request.headers["idempotency-key"]).toBe(key);
     expect(request.body).toEqual({ terms_version: TERMS.termsVersion, text_version: TERMS.textVersion, text: TERMS.text });
-    expect((await ok(GET_TERMS, "customer")).accepted).toBe(true);
+    const read = await ok(GET_TERMS, "customer");
+    expect([read.accepted, read.acceptedVersion]).toEqual([true, TERMS.termsVersion]);
+    expect(Date.now() - Date.parse(read.acceptedAt)).toBeLessThan(60_000);
   });
 
   test("once accepted, a create needs no acceptance of its own", async () => {
