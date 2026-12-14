@@ -22,6 +22,15 @@
               "type": "boolean",
               "description": "Whether the caller has accepted termsVersion for their account."
             },
+            "acceptedVersion": {
+              "type": "string",
+              "description": "The terms version the caller's account last accepted, whichever it was. Absent before any."
+            },
+            "acceptedAt": {
+              "type": "string",
+              "format": "datetime",
+              "description": "When the caller's account last accepted, to the second. Absent before any."
+            },
             "signedUp": {
               "type": "boolean",
               "description": "Whether the account signed up in the open beta. A terms change then asks it to accept again, not to join."
