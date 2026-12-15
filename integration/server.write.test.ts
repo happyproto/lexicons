@@ -577,6 +577,45 @@ describe("changes to an existing instance", () => {
   });
 });
 
+describe("server.setStorageLimit", () => {
+  const path = `/v1/tenants/${RUNNING_ID}/storage`;
+  const STORAGE = {
+    included_gb: 5,
+    limit: { mode: "uncapped", gb: 250 },
+    max_gb: 250,
+    price_usd_per_gb_second: "0.00000006",
+    overage: { period: { start: "2027-03-14T09:30:00Z", end: "2027-04-14T09:30:00Z", basis: "subscription" }, gb_seconds: 0, billable_gb_seconds: 0, usd: 0, charged: false },
+  };
+
+  test("sends the limit and the price agreed to, and answers with the new storage", async () => {
+    await provisioner.script("PUT", path, 200, STORAGE);
+    const key = crypto.randomUUID();
+    const out = await ok(server("setStorageLimit"), "customer", {
+      input: { id: RUNNING_ID, mode: "uncapped", pricePerGbSecondUsd: "0.00000006", idempotencyKey: key },
+    });
+    expect(out.limit).toEqual({ mode: "uncapped", gb: 250 });
+    const put = (await sent()).filter((r) => r.method === "PUT" && r.path === path);
+    expect(put).toHaveLength(1);
+    expect(put[0].body).toEqual({ limit: "uncapped", price: "0.00000006" });
+  });
+
+  test("passes the provisioner's storage refusals through", async () => {
+    const words = "this project holds about 11 GB, which would not fit 12 GB with room to spare; free some space first";
+    await provisioner.script("PUT", path, 409, { error: "StorageBelowUsage", message: words });
+    const reply = await fails(server("setStorageLimit"), "customer", "StorageBelowUsage", {
+      input: { id: RUNNING_ID, mode: "custom", gb: 12, pricePerGbSecondUsd: "0.00000006", idempotencyKey: crypto.randomUUID() },
+    });
+    expect(reply.body.message).toBe(words);
+  });
+
+  test("someone else's instance is NotFound, and nothing is sent", async () => {
+    await fails(server("setStorageLimit"), "customer", "NotFound", {
+      input: { id: SOMEONE_ELSES_ID, mode: "plan", idempotencyKey: crypto.randomUUID() },
+    });
+    expect((await sent()).filter((r) => r.method === "PUT")).toEqual([]);
+  });
+});
+
 describe("a plan too small for the instance's data", () => {
   test("is refused with the provisioner's words, and no job starts", async () => {
     const words = "this instance holds about 7 GB of data, which would not fit the Small plan's 5 GB disk with room to spare; free some space or choose a larger plan";

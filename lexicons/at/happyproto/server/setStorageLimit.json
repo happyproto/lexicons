@@ -1,0 +1,124 @@
+{
+  "lexicon": 1,
+  "id": "at.happyproto.server.setStorageLimit",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Set one of the caller's instances' storage limit. A limit past the plan's quota agrees to pay for storage past it, at the price sent; plan goes back to the plan's quota. The quota changes within minutes, without a restart. Customers only.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "id",
+            "mode",
+            "idempotencyKey"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "The instance's UUID."
+            },
+            "mode": {
+              "type": "string",
+              "knownValues": [
+                "plan",
+                "custom",
+                "uncapped"
+              ]
+            },
+            "gb": {
+              "type": "integer",
+              "description": "The limit in whole GB, for custom."
+            },
+            "pricePerGbSecondUsd": {
+              "type": "string",
+              "description": "The price the owner was shown, from getStorage. Required for custom and uncapped."
+            },
+            "idempotencyKey": {
+              "type": "string",
+              "description": "A UUID the client generates once per intended change and resends on every retry of it, so a retry gets the original reply instead of acting twice."
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "ref",
+          "ref": "at.happyproto.server.getStorage#storage"
+        }
+      },
+      "errors": [
+        {
+          "name": "AuthRequired",
+          "description": "This endpoint requires an authenticated caller."
+        },
+        {
+          "name": "Forbidden",
+          "description": "The caller is not a HappyProto customer, or the provisioner refused them."
+        },
+        {
+          "name": "InvalidRequest",
+          "description": "id or idempotencyKey is missing or not a UUID, mode is unknown, or gb is missing for custom."
+        },
+        {
+          "name": "NotFound",
+          "description": "No such instance, or it is not the caller's. The two are indistinguishable."
+        },
+        {
+          "name": "InvalidLimit",
+          "description": "A custom limit must be more than the plan's quota and at most the platform maximum."
+        },
+        {
+          "name": "PriceChanged",
+          "description": "The price sent is not the current price. Read getStorage again and show the new one."
+        },
+        {
+          "name": "StorageBelowUsage",
+          "description": "The instance holds more than the new limit would leave room for. Free some space first."
+        },
+        {
+          "name": "TrialStorage",
+          "description": "A free trial can't go past its plan's storage: add a card first."
+        },
+        {
+          "name": "OperationInProgress",
+          "description": "Passed through from the provisioner: a request with this idempotencyKey is still running."
+        },
+        {
+          "name": "AccountSuspended",
+          "description": "Passed through from the provisioner: staff have suspended the account."
+        },
+        {
+          "name": "InvalidSlug",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "SlugTaken",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "NotEntitled",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "InstanceLimit",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "NoCapacity",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "PlanNotOffered",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "Upstream",
+          "description": "The provisioner is unreachable, not configured, or answered with an error it does not explain to callers."
+        }
+      ]
+    }
+  }
+}

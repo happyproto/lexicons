@@ -1,0 +1,216 @@
+{
+  "lexicon": 1,
+  "id": "at.happyproto.server.getStorage",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "One of the caller's instances' storage: its quota, the owner's limit, and the period's storage past the plan. Customers only.",
+      "parameters": {
+        "type": "params",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The instance's UUID."
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "ref",
+          "ref": "#storage"
+        }
+      },
+      "errors": [
+        {
+          "name": "AuthRequired",
+          "description": "This endpoint requires an authenticated caller."
+        },
+        {
+          "name": "Forbidden",
+          "description": "The caller is not a HappyProto customer, or the provisioner refused them."
+        },
+        {
+          "name": "InvalidRequest",
+          "description": "id is missing or not a UUID."
+        },
+        {
+          "name": "NotFound",
+          "description": "No such instance, or it is not the caller's. The two are indistinguishable."
+        },
+        {
+          "name": "InvalidSlug",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "SlugTaken",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "NotEntitled",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "InstanceLimit",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "NoCapacity",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "OperationInProgress",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "AccountSuspended",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "PlanNotOffered",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "Upstream",
+          "description": "The provisioner is unreachable, not configured, or answered with an error it does not explain to callers."
+        }
+      ]
+    },
+    "storage": {
+      "type": "object",
+      "description": "An instance's storage: its quota, the owner's limit, and the period's storage past the plan.",
+      "required": [
+        "includedGb",
+        "limit",
+        "maxGb",
+        "pricePerGbSecondUsd",
+        "overage"
+      ],
+      "properties": {
+        "includedGb": {
+          "type": "integer",
+          "description": "The plan's quota, included in its price, in GB (1024³ bytes)."
+        },
+        "limit": {
+          "type": "ref",
+          "ref": "#limit"
+        },
+        "maxGb": {
+          "type": "integer",
+          "description": "The most an owner can choose, and what uncapped gives."
+        },
+        "usedBytes": {
+          "type": "integer",
+          "description": "The latest measured hour's average. Absent until the first hour is measured."
+        },
+        "usedAt": {
+          "type": "string",
+          "format": "datetime",
+          "description": "The start of that hour."
+        },
+        "pricePerGbSecondUsd": {
+          "type": "string",
+          "description": "The price of a GB-second past the plan, in US dollars, as a decimal: \"0.00000006\". Send it back to setStorageLimit to agree to it."
+        },
+        "overage": {
+          "type": "ref",
+          "ref": "#overage"
+        }
+      }
+    },
+    "limit": {
+      "type": "object",
+      "required": [
+        "mode",
+        "gb"
+      ],
+      "properties": {
+        "mode": {
+          "type": "string",
+          "knownValues": [
+            "plan",
+            "custom",
+            "uncapped"
+          ],
+          "description": "plan: the plan's quota, a hard cap. custom: the owner's limit. uncapped: the platform maximum."
+        },
+        "gb": {
+          "type": "integer",
+          "description": "The quota in force, in GB."
+        }
+      }
+    },
+    "overage": {
+      "type": "object",
+      "required": [
+        "period",
+        "gbSeconds",
+        "billableGbSeconds",
+        "cents",
+        "charged"
+      ],
+      "properties": {
+        "optedInAt": {
+          "type": "string",
+          "format": "datetime",
+          "description": "The first time the owner raised the limit past the plan. Kept after an opt-out."
+        },
+        "billableFrom": {
+          "type": "string",
+          "format": "datetime",
+          "description": "When storage past the plan starts to count toward the bill: the first period after optedInAt."
+        },
+        "period": {
+          "type": "ref",
+          "ref": "#period"
+        },
+        "gbSeconds": {
+          "type": "integer",
+          "description": "Storage past the plan this period, in GB-seconds, over every measured hour."
+        },
+        "billableGbSeconds": {
+          "type": "integer",
+          "description": "The part of gbSeconds from billableFrom on."
+        },
+        "cents": {
+          "type": "integer",
+          "description": "What billableGbSeconds costs, in US cents, rounded down."
+        },
+        "charged": {
+          "type": "boolean",
+          "description": "Whether storage past the plan is charged yet. False during the beta: it's worked out and shown, but free."
+        }
+      }
+    },
+    "period": {
+      "type": "object",
+      "description": "The period storage past the plan is billed over: the subscription's current period, or the calendar month in UTC for a project without one.",
+      "required": [
+        "start",
+        "end",
+        "basis"
+      ],
+      "properties": {
+        "start": {
+          "type": "string",
+          "format": "datetime"
+        },
+        "end": {
+          "type": "string",
+          "format": "datetime",
+          "description": "When the period ends: the next one's start."
+        },
+        "basis": {
+          "type": "string",
+          "knownValues": [
+            "calendar",
+            "subscription"
+          ]
+        }
+      }
+    }
+  }
+}
