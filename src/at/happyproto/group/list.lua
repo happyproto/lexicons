@@ -51,6 +51,8 @@ function handle(input, ctx)
       personal = g.personal == true,
       roles = json.to_array(type(g.roles) == "table" and g.roles or {}),
       projects = tonumber(g.projects) or 0,
+      moveRequests = tonumber(g.move_requests) or 0,
+      needsBilling = tonumber(g.needs_billing) or 0,
       request = r and {
         requestedBy = r.requested_by,
         requestedAt = opt(r.requested_at),

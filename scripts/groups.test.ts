@@ -23,6 +23,9 @@ async function generated(source: string): Promise<string> {
 const SCRIPTS: Record<string, string> = {};
 for (const name of [
   "group/list",
+  "group/acceptMove",
+  "group/declineMove",
+  "server/cancelMove",
   "group/get",
   "group/grant",
   "group/confirmGrant",
@@ -174,7 +177,10 @@ const card = (member: boolean, asked: boolean, roles: string) => `{
   join_policy = "approval", join_policy_warned = false, default_roles = {}, terms_accepted = true,
   roles = { ${roles} }, member = ${member}, asked = ${asked},
   members = { { did = "did:plc:alice", roles = { ${roles} }, confirmed = true } },
-  projects = { { id = "${ID}", slug = "app", public_url = "https://app.hpy.at", observed_state = "running" } } }`;
+  projects = { { id = "${ID}", slug = "app", public_url = "https://app.hpy.at", observed_state = "running" } },
+  move_requests = { { id = "${ID}", slug = "app", from = "did:plc:other", from_name = "Other",
+    requested_by = "did:plc:bob", requested_at = "2026-12-16T00:00:00Z", expires_at = "2026-12-30T00:00:00Z" } },
+  needs_billing = { { id = "${ID}", slug = "app", moved_at = "2026-12-16T00:00:00Z", subscribe_by = "2026-12-23T00:00:00Z" } } }`;
 const G = encodeURIComponent(GROUP);
 
 describe("group methods", () => {
@@ -183,12 +189,23 @@ describe("group methods", () => {
       [`/v1/groups?dids=${G},did%3Aplc%3Aother`]: {
         status: 200,
         body: `{ groups = { { did = "${GROUP}", handle = "acme.example", status = "connected", personal = false,
-          roles = { "admin" }, projects = 2 } }, statuses = { ["${GROUP}"] = "connected" } }`,
+          roles = { "admin" }, projects = 2, move_requests = 1 } }, statuses = { ["${GROUP}"] = "connected" } }`,
       },
     });
     expect(sent(calls)).toContain(`get /v1/groups?dids=${G},did%3Aplc%3Aother`);
     expect(out).toEqual({
-      groups: [{ did: GROUP, handle: "acme.example", status: "connected", personal: false, roles: ["admin"], projects: 2 }],
+      groups: [
+        {
+          did: GROUP,
+          handle: "acme.example",
+          status: "connected",
+          personal: false,
+          roles: ["admin"],
+          projects: 2,
+          moveRequests: 1,
+          needsBilling: 0,
+        },
+      ],
       statuses: [{ did: GROUP, status: "connected" }],
     });
     expect(run("group/list", `{ dids = "acme" }`).out.error).toBe("InvalidRequest");
@@ -199,6 +216,20 @@ describe("group methods", () => {
     expect(out.group).toMatchObject({ did: GROUP, roles: ["admin"], termsAccepted: true });
     expect(out.group.members).toEqual([{ did: "did:plc:alice", roles: ["admin"], confirmed: true }]);
     expect(out.group.projects).toEqual([{ id: ID, slug: "app", url: "https://app.hpy.at", state: "running" }]);
+    expect(out.group.moveRequests).toEqual([
+      {
+        id: ID,
+        slug: "app",
+        from: "did:plc:other",
+        fromName: "Other",
+        requestedBy: "did:plc:bob",
+        requestedAt: "2026-12-16T00:00:00Z",
+        expiresAt: "2026-12-30T00:00:00Z",
+      },
+    ]);
+    expect(out.group.needsBilling).toEqual([
+      { id: ID, slug: "app", movedAt: "2026-12-16T00:00:00Z", subscribeBy: "2026-12-23T00:00:00Z" },
+    ]);
     const staff = run("group/get", `{ did = "${GROUP}" }`, { [`/v1/groups/${G}`]: { status: 200, body: card(false, false, "") } });
     expect(staff.out.error).toBe("NotFound");
   });
@@ -310,7 +341,7 @@ describe("moves, cards, and a group's billing (HAP-704, HAP-706)", () => {
     expect(out.groups[0]).toMatchObject({ name: "Acme", request: { requestedBy: "did:plc:bob", requestedAt: "2026-12-16T00:00:00Z" } });
   });
 
-  it("moveInstance needs an admin of both groups", () => {
+  it("moveInstance moves for an admin of both, and otherwise asks the new group's admins", () => {
     const route = `post /v1/tenants/${ID}/group`;
     const ok = run("server/moveInstance", MOVE, {
       [`get /v1/tenants/${ID}`]: { status: 200, body: tenant(GROUP, "owner", '"admin", "member"') },
@@ -318,18 +349,25 @@ describe("moves, cards, and a group's billing (HAP-704, HAP-706)", () => {
       [route]: { status: 200, body: `{ moved = true }` },
     });
     expect(ok.out).toEqual({ moved: true });
-    expect(bodyOf(posted(ok.calls))).toEqual({ group: OTHER });
-    const notThere = run("server/moveInstance", MOVE, {
+    expect(bodyOf(posted(ok.calls))).toEqual({ group: OTHER, ask: false });
+    const asked = run("server/moveInstance", MOVE, {
       [`get /v1/tenants/${ID}`]: { status: 200, body: tenant(GROUP, "owner", '"admin"') },
-      [`get /v1/groups/${O}`]: { status: 200, body: otherCard('"billing"') },
+      [`get /v1/groups/${O}`]: { status: 404, body: `{ error = "NotFound" }` },
+      [route]: {
+        status: 200,
+        body: `{ moved = false, move = { to = "${OTHER}", requested_at = "2026-12-16T00:00:00Z", expires_at = "2026-12-30T00:00:00Z" } }`,
+      },
     });
-    expect(notThere.out.error).toBe("InsufficientRole");
-    expect(posted(notThere.calls)).toBeUndefined();
+    expect(asked.out).toEqual({
+      moved: false,
+      move: { to: OTHER, requestedAt: "2026-12-16T00:00:00Z", expiresAt: "2026-12-30T00:00:00Z" },
+    });
+    expect(bodyOf(posted(asked.calls))).toEqual({ group: OTHER, ask: true });
     const notHere = run("server/moveInstance", MOVE, {
       [`get /v1/tenants/${ID}`]: { status: 200, body: tenant(GROUP, "member", '"deployer"') },
     });
     expect(notHere.out.error).toBe("InsufficientRole");
-    for (const code of ["SameGroup", "ProjectChanged", "TrialProject", "ProjectBilled", "BillingClosed"]) {
+    for (const code of ["SameGroup", "ProjectChanged", "TrialProject", "BillingClosed"]) {
       const { out } = run("server/moveInstance", MOVE, {
         [`get /v1/tenants/${ID}`]: { status: 200, body: tenant(GROUP, "owner", '"admin"') },
         [`get /v1/groups/${O}`]: { status: 200, body: otherCard('"admin"') },
@@ -337,6 +375,38 @@ describe("moves, cards, and a group's billing (HAP-704, HAP-706)", () => {
       });
       expect(out.error).toBe(code);
     }
+  });
+
+  it("a group's admins accept or decline a move, and its project's admins withdraw it", () => {
+    const answer = (verb: string) => `post /v1/groups/${O}/moves/${ID}/${verb}`;
+    const args = `{ did = "${OTHER}", id = "${ID}", idempotencyKey = "${KEY}" }`;
+    const accepted = run("group/acceptMove", args, {
+      [`get /v1/groups/${O}`]: { status: 200, body: otherCard('"admin"') },
+      [answer("accept")]: { status: 200, body: `{ moved = true }` },
+    });
+    expect(accepted.out).toEqual({ moved: true });
+    const billing = run("group/acceptMove", args, {
+      [`get /v1/groups/${O}`]: { status: 200, body: otherCard('"billing"') },
+    });
+    expect(billing.out.error).toBe("InsufficientRole");
+    expect(posted(billing.calls)).toBeUndefined();
+    for (const code of ["ProjectChanged", "TrialProject", "BillingClosed", "BillingUnavailable"]) {
+      const { out } = run("group/acceptMove", args, {
+        [`get /v1/groups/${O}`]: { status: 200, body: otherCard('"admin"') },
+        [answer("accept")]: { status: 409, body: `{ error = "${code}" }` },
+      });
+      expect(out.error).toBe(code);
+    }
+    const declined = run("group/declineMove", args, {
+      [`get /v1/groups/${O}`]: { status: 200, body: otherCard('"admin"') },
+      [answer("decline")]: { status: 200, body: `{}` },
+    });
+    expect(declined.out).toEqual({});
+    const withdrawn = run("server/cancelMove", `{ id = "${ID}", idempotencyKey = "${KEY}" }`, {
+      [`get /v1/tenants/${ID}`]: { status: 200, body: tenant(GROUP, "owner", '"admin"') },
+      [`delete /v1/tenants/${ID}/group`]: { status: 200, body: `{}` },
+    });
+    expect(withdrawn.out).toEqual({});
   });
 
   it("replaceCard opens a Checkout, and words its own refusals", () => {
