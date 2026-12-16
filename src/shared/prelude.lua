@@ -883,10 +883,24 @@ function billing.project_hold(h)
   return { reason = h.reason, at = billing.time(h.at), dataKeptUntil = billing.time(h.data_kept_until) }
 end
 
+--- Whether `v` is a JSON null: decoded to a sentinel, not nil, and of none
+--- of JSON's other types.
+function billing.is_null(v)
+  local t = type(v)
+  return v ~= nil and t ~= "table" and t ~= "string" and t ~= "number" and t ~= "boolean"
+end
+
+--- A downgrade waiting for the period end: `{plan, at}`, or nil.
+function billing.pending_plan(p)
+  if type(p) ~= "table" then return nil end
+  local plan, at = billing.text(p.plan), billing.time(p.at)
+  return plan and at and { plan = plan, at = at } or nil
+end
+
 --- Each live project's own subscription: `{id, slug, status,
 --- cancelAtPeriodEnd, recoveryAvailable, replaceCardAvailable, comped,
---- discounted, plan?,
---- trialEndsAt?, currentPeriodEnd?, actionRequired?, hold?,
+--- discounted, plan?, trialEndsAt?, currentPeriodEnd?, pendingPlan?,
+--- actionRequired?, hold?,
 --- unsubscribedAt?}`. A project with no subscription has status "none".
 function billing.projects(list, ctx)
   local out = {}
@@ -904,6 +918,7 @@ function billing.projects(list, ctx)
         trialEndsAt = billing.time(p.trial_ends_at),
         currentPeriodEnd = billing.time(p.current_period_end),
         cancelAtPeriodEnd = p.cancel_at_period_end == true,
+        pendingPlan = billing.pending_plan(p.pending_plan),
         actionRequired = invoice and { invoiceUrl = invoice } or nil,
         recoveryAvailable = type(p.recovery) == "table" and p.recovery.available == true,
         replaceCardAvailable = type(p.replace_card) == "table" and p.replace_card.available == true,
