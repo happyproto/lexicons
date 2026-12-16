@@ -1977,7 +1977,8 @@ end
 -- @block records
 -- Records delivered over the current billing period, as the provisioner's
 -- records-usage routes answer them (an owner's /tenants/:id/records-usage,
--- and /account/records-usage), mapped to the lexicons' shapes. Each field is
+-- and /account/records-usage), and a project's overage setting
+-- (/tenants/:id/overage), mapped to the lexicons' shapes. Each field is
 -- listed explicitly, so a field the provisioner adds later is never passed
 -- along by accident. Dollars become whole cents: lexicons have no floats.
 
@@ -2087,6 +2088,29 @@ function records.account(body)
     overageCents = records.cents(body.overage_usd),
     instances = json.to_array(instances),
     source = records.only(body.source, "string"),
+  }
+end
+
+--- A project's overage setting and ingest stop, from /tenants/:id/overage.
+function records.overage(body)
+  local reasons = {
+    allowance_live = "allowanceLive",
+    allowance_backfill = "allowanceBackfill",
+    spend_cap = "spendCap",
+  }
+  local stop = type(body.ingest_stopped) == "table" and body.ingest_stopped or {}
+  local reason = reasons[stop.reason]
+  local since = records.only(stop.since, "string")
+  return {
+    enabled = body.enabled == true,
+    capCents = records.only(body.cap_cents, "number"),
+    enabledAt = records.only(body.enabled_at, "string"),
+    spentCents = records.only(body.spent_cents, "number") or 0,
+    period = records.period(body.period),
+    canEnable = body.can_enable == true,
+    exempt = body.exempt == true,
+    exemptUntil = records.only(body.exempt_until, "string"),
+    ingestStopped = reason and since and { since = since, reason = reason } or nil,
   }
 end
 -- @endblock

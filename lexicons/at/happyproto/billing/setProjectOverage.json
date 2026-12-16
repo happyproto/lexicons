@@ -1,0 +1,211 @@
+{
+  "lexicon": 1,
+  "id": "at.happyproto.billing.setProjectOverage",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Turn overage on for one of the caller's projects with a spend cap, change the cap, or turn overage off. At the cap, or past the plan's allowance with overage off, the project's ingest stops and the project keeps serving. Turning overage on or raising the cap starts ingest again at once. The project's owner only.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "id",
+            "enabled",
+            "idempotencyKey"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "The project's id."
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "capCents": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 10000000,
+              "description": "The spend cap in US cents, from $1 to $100,000. Required to turn overage on; ignored when turning it off."
+            },
+            "idempotencyKey": {
+              "type": "string",
+              "description": "A UUID the client generates once per intended change and resends on every retry of it, so a retry gets the original reply instead of acting twice."
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "enabled",
+            "spentCents",
+            "period",
+            "canEnable",
+            "exempt"
+          ],
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "Whether overage is on: past the plan's allowance, records are billed up to the spend cap."
+            },
+            "capCents": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 10000000,
+              "description": "The spend cap in US cents. Kept when overage is turned off."
+            },
+            "enabledAt": {
+              "type": "string",
+              "format": "datetime",
+              "description": "When overage was turned on."
+            },
+            "spentCents": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "This period's overage so far, in US cents, rounded down."
+            },
+            "period": {
+              "type": "ref",
+              "ref": "#period"
+            },
+            "canEnable": {
+              "type": "boolean",
+              "description": "False for a free trial without a card, which stops at Hobby's allowance instead."
+            },
+            "exempt": {
+              "type": "boolean",
+              "description": "The project is never billed overage and its ingest is never stopped: staff, billing-exempt, billing off, or the closed beta before a billing start is set."
+            },
+            "exemptUntil": {
+              "type": "string",
+              "format": "datetime",
+              "description": "Closed beta: overage isn't billed, and ingest isn't stopped, before this."
+            },
+            "ingestStopped": {
+              "type": "ref",
+              "ref": "#ingestStopped"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "AuthRequired",
+          "description": "This endpoint requires an authenticated caller."
+        },
+        {
+          "name": "Forbidden",
+          "description": "The caller is not a HappyProto customer, or the provisioner refused them."
+        },
+        {
+          "name": "InvalidRequest",
+          "description": "id or idempotencyKey is not a UUID, or enabled is not a boolean."
+        },
+        {
+          "name": "NotFound",
+          "description": "No such project, or it is not the caller's. The two are indistinguishable."
+        },
+        {
+          "name": "CapRequired",
+          "description": "Turning overage on needs capCents."
+        },
+        {
+          "name": "CapOutOfRange",
+          "description": "capCents is not a whole number from 100 to 10000000."
+        },
+        {
+          "name": "CardRequired",
+          "description": "A free trial without a card can't turn overage on, or the account's trial ended without a card: add a card first."
+        },
+        {
+          "name": "BillingHold",
+          "description": "The account's payments failed: update its card first."
+        },
+        {
+          "name": "PaymentRequired",
+          "description": "The account has no subscription: start one first."
+        },
+        {
+          "name": "InvalidSlug",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "SlugTaken",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "NotEntitled",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "InstanceLimit",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "NoCapacity",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "OperationInProgress",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "AccountSuspended",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "PlanNotOffered",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "Upstream",
+          "description": "The provisioner could not complete the request."
+        }
+      ]
+    },
+    "period": {
+      "type": "object",
+      "description": "The billing period: the calendar month in UTC.",
+      "required": [
+        "start",
+        "end"
+      ],
+      "properties": {
+        "start": {
+          "type": "string",
+          "description": "The first day, YYYY-MM-DD."
+        },
+        "end": {
+          "type": "string",
+          "description": "The first day after the period, YYYY-MM-DD."
+        }
+      }
+    },
+    "ingestStopped": {
+      "type": "object",
+      "description": "Ingest is stopped. The project keeps serving, and ingest starts again at the next period.",
+      "required": [
+        "since",
+        "reason"
+      ],
+      "properties": {
+        "since": {
+          "type": "string",
+          "format": "datetime"
+        },
+        "reason": {
+          "type": "string",
+          "knownValues": [
+            "allowanceLive",
+            "allowanceBackfill",
+            "spendCap"
+          ],
+          "description": "allowanceLive and allowanceBackfill: overage is off and the plan's allowance is used up. spendCap: overage is on and has reached the cap."
+        }
+      }
+    }
+  }
+}

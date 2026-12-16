@@ -1,0 +1,173 @@
+{
+  "lexicon": 1,
+  "id": "at.happyproto.billing.getProjectOverage",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "One of the caller's projects' overage setting and spend cap, this period's overage so far, and whether its ingest is stopped. The project's owner only.",
+      "parameters": {
+        "type": "params",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The project's id."
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "enabled",
+            "spentCents",
+            "period",
+            "canEnable",
+            "exempt"
+          ],
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "Whether overage is on: past the plan's allowance, records are billed up to the spend cap."
+            },
+            "capCents": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 10000000,
+              "description": "The spend cap in US cents. Kept when overage is turned off."
+            },
+            "enabledAt": {
+              "type": "string",
+              "format": "datetime",
+              "description": "When overage was turned on."
+            },
+            "spentCents": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "This period's overage so far, in US cents, rounded down."
+            },
+            "period": {
+              "type": "ref",
+              "ref": "#period"
+            },
+            "canEnable": {
+              "type": "boolean",
+              "description": "False for a free trial without a card, which stops at Hobby's allowance instead."
+            },
+            "exempt": {
+              "type": "boolean",
+              "description": "The project is never billed overage and its ingest is never stopped: staff, billing-exempt, billing off, or the closed beta before a billing start is set."
+            },
+            "exemptUntil": {
+              "type": "string",
+              "format": "datetime",
+              "description": "Closed beta: overage isn't billed, and ingest isn't stopped, before this."
+            },
+            "ingestStopped": {
+              "type": "ref",
+              "ref": "#ingestStopped"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "AuthRequired",
+          "description": "This endpoint requires an authenticated caller."
+        },
+        {
+          "name": "Forbidden",
+          "description": "The caller is not a HappyProto customer, or the provisioner refused them."
+        },
+        {
+          "name": "InvalidRequest",
+          "description": "id is not a UUID."
+        },
+        {
+          "name": "NotFound",
+          "description": "No such project, or it is not the caller's. The two are indistinguishable."
+        },
+        {
+          "name": "InvalidSlug",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "SlugTaken",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "NotEntitled",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "InstanceLimit",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "NoCapacity",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "OperationInProgress",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "AccountSuspended",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "PlanNotOffered",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "Upstream",
+          "description": "The provisioner could not complete the request."
+        }
+      ]
+    },
+    "period": {
+      "type": "object",
+      "description": "The billing period: the calendar month in UTC.",
+      "required": [
+        "start",
+        "end"
+      ],
+      "properties": {
+        "start": {
+          "type": "string",
+          "description": "The first day, YYYY-MM-DD."
+        },
+        "end": {
+          "type": "string",
+          "description": "The first day after the period, YYYY-MM-DD."
+        }
+      }
+    },
+    "ingestStopped": {
+      "type": "object",
+      "description": "Ingest is stopped. The project keeps serving, and ingest starts again at the next period.",
+      "required": [
+        "since",
+        "reason"
+      ],
+      "properties": {
+        "since": {
+          "type": "string",
+          "format": "datetime"
+        },
+        "reason": {
+          "type": "string",
+          "knownValues": [
+            "allowanceLive",
+            "allowanceBackfill",
+            "spendCap"
+          ],
+          "description": "allowanceLive and allowanceBackfill: overage is off and the plan's allowance is used up. spendCap: overage is on and has reached the cap."
+        }
+      }
+    }
+  }
+}
