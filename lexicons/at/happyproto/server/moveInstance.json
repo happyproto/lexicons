@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "procedure",
-      "description": "Move a project to another group, as an admin of both. It moves at once when nothing bills it or both groups have the same payer. A project on a trial doesn't move until it's subscribed (TrialProject), and a billed one doesn't move to a group another account pays for (ProjectBilled). Customers only.",
+      "description": "Move a project to another group, or ask that group's admins to take it. It moves at once when the caller is an admin of both and nothing carries over: both groups have the same payer, or no subscription bills it. Otherwise it waits for an admin of the new group (group.acceptMove), for up to 14 days. A project on a trial does neither until it's subscribed (TrialProject). Customers only.",
       "input": {
         "encoding": "application/json",
         "schema": {
@@ -41,7 +41,12 @@
           "properties": {
             "moved": {
               "type": "boolean",
-              "description": "Whether it moved."
+              "description": "Whether it moved now. False when it waits for the new group's admins."
+            },
+            "move": {
+              "type": "ref",
+              "ref": "#move",
+              "description": "The request waiting for the new group's admins, when it didn't move now."
             }
           }
         }
@@ -168,10 +173,6 @@
           "description": "The project is on a trial. It moves only once it's subscribed."
         },
         {
-          "name": "ProjectBilled",
-          "description": "The project's subscription is paid for by another account, so it can't move to a group that account doesn't pay for."
-        },
-        {
           "name": "BillingClosed",
           "description": "The billing of the group's account was closed."
         },
@@ -180,6 +181,29 @@
           "description": "The provisioner is unreachable, not configured, or answered with an error it does not explain to callers."
         }
       ]
+    },
+    "move": {
+      "type": "object",
+      "required": [
+        "to",
+        "requestedAt",
+        "expiresAt"
+      ],
+      "properties": {
+        "to": {
+          "type": "string",
+          "format": "did"
+        },
+        "requestedAt": {
+          "type": "string",
+          "format": "datetime"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "datetime",
+          "description": "When the request lapses if nobody answers it."
+        }
+      }
     }
   }
 }
