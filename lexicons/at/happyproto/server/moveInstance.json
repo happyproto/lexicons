@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "procedure",
-      "description": "Move a project to another group, as an admin of both. It moves at once when nothing bills it or both groups have the same payer. A project with a live subscription doesn't move to a group another account pays for (ProjectBilled). Customers only.",
+      "description": "Move a project to another group, as an admin of both. It moves at once when nothing bills it or both groups have the same payer. A project on a trial doesn't move until it's subscribed (TrialProject), and a billed one doesn't move to a group another account pays for (ProjectBilled). Customers only.",
       "input": {
         "encoding": "application/json",
         "schema": {
@@ -162,6 +162,10 @@
         {
           "name": "ProjectChanged",
           "description": "The project changed while it was being moved. Try again."
+        },
+        {
+          "name": "TrialProject",
+          "description": "The project is on a trial. It moves only once it's subscribed."
         },
         {
           "name": "ProjectBilled",

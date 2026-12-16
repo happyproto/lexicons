@@ -329,7 +329,7 @@ describe("moves, cards, and a group's billing (HAP-704, HAP-706)", () => {
       [`get /v1/tenants/${ID}`]: { status: 200, body: tenant(GROUP, "member", '"deployer"') },
     });
     expect(notHere.out.error).toBe("InsufficientRole");
-    for (const code of ["SameGroup", "ProjectChanged", "ProjectBilled", "BillingClosed"]) {
+    for (const code of ["SameGroup", "ProjectChanged", "TrialProject", "ProjectBilled", "BillingClosed"]) {
       const { out } = run("server/moveInstance", MOVE, {
         [`get /v1/tenants/${ID}`]: { status: 200, body: tenant(GROUP, "owner", '"admin"') },
         [`get /v1/groups/${O}`]: { status: 200, body: otherCard('"admin"') },

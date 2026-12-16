@@ -1,10 +1,10 @@
 -- at.happyproto.server.moveInstance
 --
 -- Move a project to another group, as an admin of both (HAP-704). It moves
--- at once when nothing bills it or both groups have the same payer; a
--- billed one doesn't move to a group another account pays for. The
--- provisioner passes staff for any group, so the caller's own standing is
--- checked here first.
+-- at once when nothing bills it or both groups have the same payer. One on
+-- a trial doesn't move until it's subscribed, and a billed one doesn't move
+-- to a group another account pays for. The provisioner passes staff for any
+-- group, so the caller's own standing is checked here first.
 
 -- @prelude gate, validate, urlencode, provisioner, groups
 
@@ -37,6 +37,8 @@ function handle(input, ctx)
       return failure("SameGroup", "The project is in that group already.")
     elseif code == "ProjectChanged" then
       return failure("ProjectChanged", "The project changed while it was being moved. Try again.")
+    elseif code == "TrialProject" then
+      return failure("TrialProject", "This project is on a trial. Subscribe it before moving it.")
     elseif code == "ProjectBilled" then
       return failure("ProjectBilled", "Another account pays for this project, so it can't move to this group yet.")
     elseif code == "BillingClosed" then
