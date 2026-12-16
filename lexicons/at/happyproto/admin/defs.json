@@ -58,10 +58,6 @@
           "type": "string",
           "format": "datetime"
         },
-        "maxHosts": {
-          "type": "integer",
-          "description": "The most hosts it may bring the fleet to."
-        },
         "hosts": {
           "type": "integer",
           "description": "Hosts that are not retired."

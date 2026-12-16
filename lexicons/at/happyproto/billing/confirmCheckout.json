@@ -71,10 +71,6 @@
           "description": "Passed through from the provisioner."
         },
         {
-          "name": "InstanceLimit",
-          "description": "Passed through from the provisioner."
-        },
-        {
           "name": "NoCapacity",
           "description": "Passed through from the provisioner."
         },

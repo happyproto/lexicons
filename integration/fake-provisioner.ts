@@ -13,7 +13,7 @@
  * stored, so a retry runs again.
  *
  * Control routes, all under /__:
- *   POST /__state    seed { tenants?, operations?, plans?, hosts?, staff?, instanceLimit?,
+ *   POST /__state    seed { tenants?, operations?, plans?, hosts?, staff?,
  *                    entitlementMode?, invites?, accountTerms?, accountTermsAt?, termsPrevious?,
  *                    maintenanceUnsubscribed? }. maintenanceUnsubscribed lists
  *                    the DIDs that used a notice's one-click unsubscribe. accountTerms maps a DID to
@@ -95,7 +95,6 @@ function fresh() {
     plans: DEFAULT_PLANS as Json[],
     hosts: [] as Json[],
     staff: [] as string[],
-    instanceLimit: 3,
     /** DID -> `{email, email_confirmed, email_seen_at}`, as accounts holds them. */
     accountEmails: {} as Record<string, Json>,
     /** DID -> the uri of its preferences space, once recorded (HAP-463). */
@@ -143,7 +142,6 @@ function fresh() {
       paused: false,
       paused_by: null,
       paused_at: null,
-      max_hosts: 3,
       hosts: 1,
       in_flight: 0,
       blocked_by: null,
@@ -518,10 +516,6 @@ function createTenant(body: Json, actor: string, staff: boolean): Response {
   if (!state.plans.some((p) => p.id === body.plan)) {
     return error(400, "UnknownPlan", "no such plan");
   }
-  const owned = state.tenants.filter((t) => t.owner_did === body.owner_did && !t.deleted_at);
-  if (owned.length >= state.instanceLimit) {
-    return error(409, "InstanceLimit", "this account has the maximum number of instances");
-  }
   if (state.tenants.some((t) => t.slug === body.slug)) {
     return error(409, "SlugTaken", "that slug is taken");
   }
@@ -591,19 +585,11 @@ function upgradeTenant(tenant: Json, body: Json, actor: string): Response {
 }
 
 /** GET /v1/account's body for `actor`. */
-/** The actor's deleted tenants still in their grace period. */
-function inGrace(actor: string): Json[] {
-  return state.tenants.filter(
-    (t) => t.owner_did === actor && t.deleted_at && !t.purged_at && t.purge_after && Date.parse(t.purge_after) > Date.now(),
-  );
-}
-
 function accountBody(actor: string): Json {
   const count = state.tenants.filter((t) => t.owner_did === actor && !t.deleted_at).length;
   const recorded = state.accountEmails[actor] ?? {};
   return {
     instance_count: count,
-    instance_limit: state.instanceLimit,
     email: recorded.email ?? null,
     email_confirmed: recorded.email_confirmed ?? null,
     email_seen_at: recorded.email_seen_at ?? null,
@@ -614,13 +600,6 @@ function accountBody(actor: string): Json {
     terms_accepted: state.accountTerms[actor] === TERMS_VERSION || onPreviousTerms(actor),
     terms_accepted_version: state.accountTerms[actor] ?? null,
     terms_accepted_at: state.accountTermsAt[actor] ?? null,
-    deleted_instance_count: inGrace(actor).length,
-    deleted_instances: inGrace(actor).map((t) => ({
-      id: t.id,
-      slug: t.slug,
-      deleted_at: t.deleted_at,
-      purge_after: t.purge_after,
-    })),
     suspended: Boolean(state.suspended[actor]),
     capacity_wait: state.capacityWaits[actor] ?? null,
     signed_up: state.signedUp.includes(actor),

@@ -707,7 +707,7 @@ describe("provisioner_failure", () => {
   it("every passthrough code passes, at the status the provisioner sends it", () => {
     const cases: [number, string][] = [
       [403, "Forbidden"], [404, "NotFound"], [400, "InvalidSlug"], [409, "SlugTaken"],
-      [403, "NotEntitled"], [409, "InstanceLimit"], [503, "NoCapacity"], [409, "OperationInProgress"],
+      [403, "NotEntitled"], [503, "NoCapacity"], [409, "OperationInProgress"],
     ];
     for (const [status, code] of cases) {
       const { r1 } = run(`return provisioner_failure(${status}, { error = "${code}", message = "m" })`);

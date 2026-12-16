@@ -4,15 +4,14 @@
   "defs": {
     "main": {
       "type": "query",
-      "description": "Whether the caller is a HappyProto customer, and how many instances they have of how many allowed. Any signed-in caller; a non-customer gets zeros.",
+      "description": "Whether the caller is a HappyProto customer, and how many instances they have. Any signed-in caller; a non-customer gets zeros.",
       "output": {
         "encoding": "application/json",
         "schema": {
           "type": "object",
           "required": [
             "isCustomer",
-            "instanceCount",
-            "instanceLimit"
+            "instanceCount"
           ],
           "properties": {
             "isCustomer": {
@@ -21,23 +20,7 @@
             },
             "instanceCount": {
               "type": "integer",
-              "description": "Instances counting against the limit. 0 for a non-customer."
-            },
-            "instanceLimit": {
-              "type": "integer",
-              "description": "The most instances the caller may have. 0 for a non-customer."
-            },
-            "deletedInstanceCount": {
-              "type": "integer",
-              "description": "Deleted instances still in their grace period that also count against the limit. 0 unless the provisioner counts them."
-            },
-            "deletedInstances": {
-              "type": "array",
-              "description": "The deleted instances deletedInstanceCount counts, oldest first, which the caller can delete now (server.deleteInstanceNow).",
-              "items": {
-                "type": "ref",
-                "ref": "#deletedInstance"
-              }
+              "description": "The caller's instances that are not deleted. 0 for a non-customer."
             },
             "suspended": {
               "type": "boolean",
@@ -85,10 +68,6 @@
         },
         {
           "name": "NotEntitled",
-          "description": "Passed through from the provisioner."
-        },
-        {
-          "name": "InstanceLimit",
           "description": "Passed through from the provisioner."
         },
         {
@@ -144,32 +123,6 @@
             "trial"
           ],
           "description": "create: no room for the plan. trial: waiting for a trial place without a card."
-        }
-      }
-    },
-    "deletedInstance": {
-      "type": "object",
-      "required": [
-        "id",
-        "slug",
-        "deletedAt",
-        "purgeAfter"
-      ],
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "slug": {
-          "type": "string"
-        },
-        "deletedAt": {
-          "type": "string",
-          "format": "datetime"
-        },
-        "purgeAfter": {
-          "type": "string",
-          "format": "datetime",
-          "description": "When it is purged unless deleted now; until then it can be restored on request."
         }
       }
     },

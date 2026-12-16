@@ -48,7 +48,6 @@ async function seed(outsiderTeams = [TEAM_ID, GONE_ID]) {
   const { customer, outsider } = s.accounts;
   await provisioner.reset();
   await provisioner.state({
-    instanceLimit: 3,
     tenants: [
       tenant(TEAM_ID, "team", customer.did, { members: outsiderTeams.includes(TEAM_ID) ? [outsider.did] : [] }),
       tenant(OTHER_ID, "other", "did:plc:someoneelseentirely", { members: [customer.did] }),

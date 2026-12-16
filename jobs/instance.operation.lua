@@ -49,7 +49,7 @@ local FALLBACK_MESSAGE = "The change could not be completed."
 -- code in a job's error is reported as Upstream.
 local CUSTOMER_CODES = {
   AuthRequired = true, Forbidden = true, InvalidRequest = true, InvalidSlug = true,
-  SlugTaken = true, NotEntitled = true, InstanceLimit = true, NoCapacity = true,
+  SlugTaken = true, NotEntitled = true, NoCapacity = true,
   OperationInProgress = true, NotFound = true, Upstream = true, PlanTooSmall = true,
 }
 

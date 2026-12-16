@@ -60,7 +60,6 @@ describe("billing", () => {
     });
     await provisioner.script("GET", "/v1/account", 200, {
       instance_count: 1,
-      instance_limit: 3,
       billing: {
         status: "none",
         billing_model: "project",

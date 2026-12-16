@@ -67,7 +67,6 @@ beforeEach(async () => {
   const { customer, staff } = s.accounts;
   await provisioner.state({
     staff: [staff.did],
-    instanceLimit: 3,
     tenants: [
       tenant(RUNNING_ID, "alpha", customer.did),
       tenant(PROVISIONING_ID, "beta", customer.did, {
@@ -548,13 +547,10 @@ describe("server.getAccountRecordsUsage", () => {
 });
 
 describe("actor.getAccount", () => {
-  test("a customer gets their count and limit from the provisioner", async () => {
+  test("a customer gets their count from the provisioner", async () => {
     expect(await ok(GET_ACCOUNT, "customer")).toEqual({
       isCustomer: true,
       instanceCount: 2,
-      instanceLimit: 3,
-      deletedInstanceCount: 0,
-      deletedInstances: [],
       suspended: false,
       trialPoolFull: false,
     });
@@ -563,16 +559,8 @@ describe("actor.getAccount", () => {
   });
 
   test("anyone else gets zeros, without a provisioner call", async () => {
-    expect(await ok(GET_ACCOUNT, "outsider")).toEqual({
-      isCustomer: false,
-      instanceCount: 0,
-      instanceLimit: 0,
-    });
-    expect(await ok(GET_ACCOUNT, "staff")).toEqual({
-      isCustomer: false,
-      instanceCount: 0,
-      instanceLimit: 0,
-    });
+    expect(await ok(GET_ACCOUNT, "outsider")).toEqual({ isCustomer: false, instanceCount: 0 });
+    expect(await ok(GET_ACCOUNT, "staff")).toEqual({ isCustomer: false, instanceCount: 0 });
     expect(await provisioner.requests()).toEqual([]);
   });
 
@@ -698,7 +686,7 @@ describe("actor.getTerms", () => {
   });
 
   test("a provisioner without the terms fields, or failing, is Upstream", async () => {
-    await provisioner.script("GET", "/v1/account", 200, { instance_count: 0, instance_limit: 3 });
+    await provisioner.script("GET", "/v1/account", 200, { instance_count: 0 });
     await fails(GET_TERMS, "customer", "Upstream");
     await provisioner.script("GET", "/v1/account", 502, { error: "Bad", message: "SENTINEL-790" });
     const reply = await fails(GET_TERMS, "customer", "Upstream");

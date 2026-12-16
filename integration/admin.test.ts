@@ -97,7 +97,6 @@ async function seed(staff = true): Promise<void> {
   await provisioner.reset();
   await provisioner.state({
     staff: staff ? [s.accounts.staff.did] : [],
-    instanceLimit: 10,
     hosts: [host(HOST_B, "host-b", { state: "draining", last_seen_at: null }), host(HOST_A, "host-a")],
     tenants: [
       tenant(CUSTOMER_ID, "alpha", s.accounts.customer.did),
