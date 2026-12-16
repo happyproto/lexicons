@@ -849,9 +849,16 @@ function billing.project_hold(h)
   return { reason = h.reason, at = billing.time(h.at), dataKeptUntil = billing.time(h.data_kept_until) }
 end
 
+--- A downgrade waiting for the period end: `{plan, at}`, or nil.
+function billing.pending_plan(p)
+  if type(p) ~= "table" then return nil end
+  local plan, at = billing.text(p.plan), billing.time(p.at)
+  return plan and at and { plan = plan, at = at } or nil
+end
+
 --- Each live project's own subscription: `{id, slug, status,
 --- cancelAtPeriodEnd, recoveryAvailable, comped, discounted, plan?,
---- trialEndsAt?, currentPeriodEnd?, actionRequired?, hold?,
+--- trialEndsAt?, currentPeriodEnd?, pendingPlan?, actionRequired?, hold?,
 --- unsubscribedAt?}`. A project with no subscription has status "none".
 function billing.projects(list, ctx)
   local out = {}
@@ -869,6 +876,7 @@ function billing.projects(list, ctx)
         trialEndsAt = billing.time(p.trial_ends_at),
         currentPeriodEnd = billing.time(p.current_period_end),
         cancelAtPeriodEnd = p.cancel_at_period_end == true,
+        pendingPlan = billing.pending_plan(p.pending_plan),
         actionRequired = invoice and { invoiceUrl = invoice } or nil,
         recoveryAvailable = type(p.recovery) == "table" and p.recovery.available == true,
         hold = billing.project_hold(p.hold),

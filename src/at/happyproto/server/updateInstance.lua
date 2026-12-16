@@ -1,7 +1,10 @@
 -- at.happyproto.server.updateInstance
 --
 -- Move one of the caller's instances to another plan or HappyView release,
--- and start the job that follows the change. Customers only.
+-- and start the job that follows the change. Customers only. A downgrade of
+-- a paid-up project waits for the end of its billing period: the provisioner
+-- answers 200 with the pending plan and no operation, so there's no job.
+-- Asking for the plan it already has calls such a downgrade off.
 --
 -- Ownership is checked here first, with owned_tenant, and not left to the
 -- provisioner: it lets staff change ANY tenant, and a staff member who is
@@ -50,11 +53,15 @@ function handle(input, ctx)
   end
   -- Billing's refusals pass through: a plan change can need a Checkout
   -- first (PaymentRequired).
-  if status ~= 202 or type(body) ~= "table" then
+  if (status ~= 200 and status ~= 202) or type(body) ~= "table" then
     return billing.failure(status, body)
   end
 
+  local pending = billing.pending_plan(body.pending_plan)
+  if status == 200 then
+    return { pendingPlan = pending }
+  end
   local job_id, failed = follow_operation(body.operation)
   if not job_id then return failed end
-  return { jobId = job_id }
+  return { jobId = job_id, pendingPlan = pending }
 end
