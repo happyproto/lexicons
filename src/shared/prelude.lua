@@ -849,6 +849,13 @@ function billing.project_hold(h)
   return { reason = h.reason, at = billing.time(h.at), dataKeptUntil = billing.time(h.data_kept_until) }
 end
 
+--- Whether `v` is a JSON null: decoded to a sentinel, not nil, and of none
+--- of JSON's other types.
+function billing.is_null(v)
+  local t = type(v)
+  return v ~= nil and t ~= "table" and t ~= "string" and t ~= "number" and t ~= "boolean"
+end
+
 --- A downgrade waiting for the period end: `{plan, at}`, or nil.
 function billing.pending_plan(p)
   if type(p) ~= "table" then return nil end

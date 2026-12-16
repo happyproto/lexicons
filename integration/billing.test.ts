@@ -49,6 +49,32 @@ describe("billing", () => {
     expect(account.trialPoolFull).toBe(false);
   });
 
+  test("a project's pending plan is carried only whole", async () => {
+    const project = (pending: unknown) => ({
+      tenant_id: "11111111-1111-4111-8111-111111111111",
+      slug: "my-app",
+      status: "active",
+      plan: "medium",
+      cancel_at_period_end: false,
+      pending_plan: pending,
+    });
+    await provisioner.script("GET", "/v1/account", 200, {
+      instance_count: 1,
+      instance_limit: 3,
+      billing: {
+        status: "none",
+        billing_model: "project",
+        projects: [project({ plan: "small", at: "2027-01-16T15:00:00Z" }), project(null), project({ plan: "small" })],
+      },
+    });
+    const projects = (await ok(actor("getAccount"), "customer")).billing.projects;
+    expect(projects.map((p: { pendingPlan?: unknown }) => p.pendingPlan)).toEqual([
+      { plan: "small", at: "2027-01-16T15:00:00Z" },
+      undefined,
+      undefined,
+    ]);
+  });
+
   test("the Portal needs a subscription, then opens on the card", async () => {
     await fails(billing("createPortalSession"), "customer", "NoBillingAccount", {
       input: { flow: "paymentMethod", idempotencyKey: key() },

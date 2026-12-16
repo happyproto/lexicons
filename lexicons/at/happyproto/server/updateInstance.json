@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "procedure",
-      "description": "Move one of the caller's instances to another plan or HappyView release, and start a job that follows the change. Customers only. A downgrade of a paid-up project waits for the end of its billing period and starts no job; asking for the plan the instance already has calls that downgrade off.",
+      "description": "Move one of the caller's instances to another plan or HappyView release, and start a job that follows the change. Customers only. A downgrade of a paid-up project waits for the end of its billing period and starts no job; asking for the plan the instance already has calls that downgrade off (cancelled).",
       "input": {
         "encoding": "application/json",
         "schema": {
@@ -45,6 +45,10 @@
             "pendingPlan": {
               "type": "ref",
               "ref": "#pendingPlan"
+            },
+            "cancelled": {
+              "type": "boolean",
+              "description": "True when the change called off a pending downgrade."
             }
           }
         }

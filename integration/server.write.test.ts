@@ -592,6 +592,44 @@ describe("a plan too small for the instance's data", () => {
   });
 });
 
+describe("a downgrade that waits for the period end", () => {
+  const change = (plan: string) =>
+    ok(server("updateInstance"), "customer", { input: { id: RUNNING_ID, plan, idempotencyKey: crypto.randomUUID() } });
+
+  test("answers its plan and date, and starts no job", async () => {
+    const pendingPlan = { plan: "small", at: "2027-01-16T15:00:00.123456Z" };
+    await provisioner.script("PATCH", `/v1/tenants/${RUNNING_ID}`, 200, { pending_plan: pendingPlan });
+    expect(await change("small")).toEqual({ pendingPlan });
+  });
+
+  test("called off, answers cancelled", async () => {
+    await provisioner.script("PATCH", `/v1/tenants/${RUNNING_ID}`, 200, { pending_plan: null });
+    expect(await change("medium")).toEqual({ cancelled: true });
+  });
+
+  test("a change that starts a job and calls a downgrade off answers both", async () => {
+    await provisioner.script("PATCH", `/v1/tenants/${RUNNING_ID}`, 202, {
+      operation: { id: "op-called-off", tenant_id: RUNNING_ID, kind: "upgrade", status: "pending" },
+      pending_plan: null,
+    });
+    const out = await ok(server("updateInstance"), "customer", {
+      input: { id: RUNNING_ID, plan: "medium", version: "3.0.0-alpha.99", idempotencyKey: crypto.randomUUID() },
+    });
+    started.push(["customer", out.jobId]);
+    expect(out.cancelled).toBe(true);
+    expect(typeof out.jobId).toBe("string");
+  });
+
+  test("a 200 without a whole pending plan is Upstream", async () => {
+    for (const body of [{}, { pending_plan: { plan: "small" } }]) {
+      await provisioner.script("PATCH", `/v1/tenants/${RUNNING_ID}`, 200, body);
+      await fails(server("updateInstance"), "customer", "Upstream", {
+        input: { id: RUNNING_ID, plan: "small", idempotencyKey: crypto.randomUUID() },
+      });
+    }
+  });
+});
+
 describe("a customer the provisioner treats as staff reaches only their own instances", () => {
   // The provisioner lets staff act on ANY tenant. A staff member who is also
   // a customer must still reach only their own through these endpoints.

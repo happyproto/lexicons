@@ -4,7 +4,8 @@
 -- and start the job that follows the change. Customers only. A downgrade of
 -- a paid-up project waits for the end of its billing period: the provisioner
 -- answers 200 with the pending plan and no operation, so there's no job.
--- Asking for the plan it already has calls such a downgrade off.
+-- Asking for the plan it already has calls such a downgrade off: a null
+-- pending plan, answered as cancelled.
 --
 -- Ownership is checked here first, with owned_tenant, and not left to the
 -- provisioner: it lets staff change ANY tenant, and a staff member who is
@@ -58,10 +59,15 @@ function handle(input, ctx)
   end
 
   local pending = billing.pending_plan(body.pending_plan)
+  local cancelled = billing.is_null(body.pending_plan) or nil
   if status == 200 then
-    return { pendingPlan = pending }
+    if not pending and not cancelled then
+      log.warn("provisioner plan change carried no pending plan", { status = status })
+      return failure("Upstream", "The provisioner could not complete the request.")
+    end
+    return { pendingPlan = pending, cancelled = cancelled }
   end
   local job_id, failed = follow_operation(body.operation)
   if not job_id then return failed end
-  return { jobId = job_id, pendingPlan = pending }
+  return { jobId = job_id, pendingPlan = pending, cancelled = cancelled }
 end

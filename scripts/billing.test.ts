@@ -540,36 +540,48 @@ describe("billing refusals on instance changes", () => {
 
   it("a downgrade that waits for the period end answers its plan and date, and starts no job", () => {
     const owned = { status: 200, body: `{ tenant = { id = "${ID}", owner_did = "did:plc:alice" } }` };
-    const waits = run("server/updateInstance", `{ id = "${ID}", plan = "starter", idempotencyKey = "${KEY}" }`, {
-      [`patch /v1/tenants/${ID}`]: {
-        status: 200,
-        body: `{ pending_plan = { plan = "starter", at = "2027-01-16T15:00:00Z" } }`,
-      },
-      [`get /v1/tenants/${ID}`]: owned,
-    });
+    const change = (status: number, body: string, extra = "") =>
+      run("server/updateInstance", `{ id = "${ID}", plan = "starter"${extra}, idempotencyKey = "${KEY}" }`, {
+        [`patch /v1/tenants/${ID}`]: { status, body },
+        [`get /v1/tenants/${ID}`]: owned,
+      });
+    const waits = change(200, `{ pending_plan = { plan = "starter", at = "2027-01-16T15:00:00Z" } }`);
     expect(waits.out).toEqual({ pendingPlan: { plan: "starter", at: "2027-01-16T15:00:00Z" } });
     expect(waits.calls.filter((c) => c.fn === "job")).toEqual([]);
 
-    const kept = run("server/updateInstance", `{ id = "${ID}", plan = "pro", idempotencyKey = "${KEY}" }`, {
-      [`patch /v1/tenants/${ID}`]: { status: 200, body: `{ pending_plan = "null" }` },
-      [`get /v1/tenants/${ID}`]: owned,
-    });
-    expect(kept.out).toEqual({});
+    expect(change(200, `{ pending_plan = __null }`).out).toEqual({ cancelled: true });
 
-    const both = run("server/updateInstance", `{ id = "${ID}", plan = "starter", version = "3.1.0", idempotencyKey = "${KEY}" }`, {
-      [`patch /v1/tenants/${ID}`]: {
-        status: 202,
-        body: `{ operation = { id = "op-1" }, pending_plan = { plan = "starter", at = "2027-01-16T15:00:00Z" } }`,
-      },
-      [`get /v1/tenants/${ID}`]: owned,
-    });
+    const both = change(
+      202,
+      `{ operation = { id = "op-1" }, pending_plan = { plan = "starter", at = "2027-01-16T15:00:00Z" } }`,
+      `, version = "3.1.0"`,
+    );
     expect(both.out).toEqual({ jobId: "job-0001", pendingPlan: { plan: "starter", at: "2027-01-16T15:00:00Z" } });
+    expect(change(202, `{ operation = { id = "op-1" }, pending_plan = __null }`).out).toEqual({ jobId: "job-0001", cancelled: true });
+    expect(change(202, `{ operation = { id = "op-1" } }`).out).toEqual({ jobId: "job-0001" });
 
-    const odd = run("server/updateInstance", `{ id = "${ID}", plan = "starter", idempotencyKey = "${KEY}" }`, {
-      [`patch /v1/tenants/${ID}`]: { status: 200, body: `{ pending_plan = { plan = "starter", at = "soon" } }` },
-      [`get /v1/tenants/${ID}`]: owned,
-    });
-    expect(odd.out).toEqual({});
+    for (const body of [`{}`, `{ pending_plan = { plan = "starter", at = "soon" } }`, `{ pending_plan = "starter" }`]) {
+      expect(change(200, body).out.error).toBe("Upstream");
+    }
+  });
+
+  it("a project's pending plan is carried only whole", () => {
+    const read = (pending: string) =>
+      run(
+        "actor/getAccount",
+        "{}",
+        {
+          "/v1/account": {
+            status: 200,
+            body: `{ instance_count = 1, instance_limit = 3, billing = { status = "none", billing_model = "project", projects = {
+              { tenant_id = "${ID}", slug = "my-app", status = "active", plan = "pro", pending_plan = ${pending} } } } }`,
+          },
+        },
+      ).out.billing.projects[0].pendingPlan;
+    expect(read(`{ plan = "starter", at = "2027-01-16T15:00:00Z" }`)).toEqual({ plan: "starter", at: "2027-01-16T15:00:00Z" });
+    expect(read("__null")).toBeUndefined();
+    expect(read(`{ plan = "starter" }`)).toBeUndefined();
+    expect(read(`{ plan = "starter", at = "soon" }`)).toBeUndefined();
   });
 
   it("a plan change on a project whose payment failed asks for the payment to be fixed", () => {
