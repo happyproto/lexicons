@@ -77,7 +77,7 @@
             },
             "exempt": {
               "type": "boolean",
-              "description": "The project is never billed overage and its ingest is never stopped."
+              "description": "The project is never billed overage and its ingest is never stopped: staff, billing-exempt, billing off, or the closed beta before a billing start is set."
             },
             "exemptUntil": {
               "type": "string",
@@ -118,7 +118,15 @@
         },
         {
           "name": "CardRequired",
-          "description": "A free trial without a card can't turn overage on: add a card first."
+          "description": "A free trial without a card can't turn overage on, or the account's trial ended without a card: add a card first."
+        },
+        {
+          "name": "BillingHold",
+          "description": "The account's payments failed: update its card first."
+        },
+        {
+          "name": "PaymentRequired",
+          "description": "The account has no subscription: start one first."
         },
         {
           "name": "InvalidSlug",

@@ -59,7 +59,7 @@
             },
             "exempt": {
               "type": "boolean",
-              "description": "The project is never billed overage and its ingest is never stopped."
+              "description": "The project is never billed overage and its ingest is never stopped: staff, billing-exempt, billing off, or the closed beta before a billing start is set."
             },
             "exemptUntil": {
               "type": "string",

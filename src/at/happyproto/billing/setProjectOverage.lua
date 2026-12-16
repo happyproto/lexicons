@@ -10,7 +10,13 @@ local MIN_CAP_CENTS = 100
 local MAX_CAP_CENTS = 10000000
 
 -- The provisioner's refusals the caller can act on.
-local REFUSALS = { CapRequired = true, CapOutOfRange = true, CardRequired = true }
+local REFUSALS = {
+  CapRequired = true,
+  CapOutOfRange = true,
+  CardRequired = true,
+  BillingHold = true,
+  PaymentRequired = true,
+}
 
 function handle(input, ctx)
   local refused = gate_customer(ctx)
@@ -28,11 +34,12 @@ function handle(input, ctx)
   end
   local cap = nil
   if input.enabled then
-    cap = input.capCents
-    if cap == nil then
+    if input.capCents == nil then
       return failure("CapRequired", "Turning overage on needs a spend cap.")
     end
-    if math.type(cap) ~= "integer" or cap < MIN_CAP_CENTS or cap > MAX_CAP_CENTS then
+    -- The host may hand a whole number over as a float.
+    cap = type(input.capCents) == "number" and math.tointeger(input.capCents) or nil
+    if cap == nil or cap < MIN_CAP_CENTS or cap > MAX_CAP_CENTS then
       return failure("CapOutOfRange", "The spend cap must be from $1 to $100,000.")
     end
   end

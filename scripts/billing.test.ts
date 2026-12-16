@@ -1032,12 +1032,26 @@ describe("project overage", () => {
     expect(bodyOf(calls.find((c) => c.fn === "put"))).toEqual({ enabled: false });
   });
 
+  it("takes a whole-number cap the host hands over as a float", () => {
+    const { calls } = run(
+      "billing/setProjectOverage",
+      `{ id = "${ID}", enabled = true, capCents = 500.0, idempotencyKey = "${KEY}" }`,
+      {
+        [`/v1/tenants/${ID}`]: OWNED,
+        [`/v1/tenants/${ID}/overage`]: { status: 200, body: OVERAGE },
+      },
+    );
+    const put = calls.find((c) => c.fn === "put");
+    expect(put.opts.body).toMatch(/"cap_cents":500[,}]/);
+  });
+
   it("checks its input before calling the provisioner", () => {
     for (const [input, code] of [
       [`{ id = "${ID}", enabled = true, idempotencyKey = "${KEY}" }`, "CapRequired"],
       [`{ id = "${ID}", enabled = true, capCents = 99, idempotencyKey = "${KEY}" }`, "CapOutOfRange"],
       [`{ id = "${ID}", enabled = true, capCents = 10000001, idempotencyKey = "${KEY}" }`, "CapOutOfRange"],
       [`{ id = "${ID}", enabled = true, capCents = 150.5, idempotencyKey = "${KEY}" }`, "CapOutOfRange"],
+      [`{ id = "${ID}", enabled = true, capCents = "500", idempotencyKey = "${KEY}" }`, "CapOutOfRange"],
       [`{ id = "${ID}", enabled = "yes", capCents = 500, idempotencyKey = "${KEY}" }`, "InvalidRequest"],
       [`{ id = "../x", enabled = false, idempotencyKey = "${KEY}" }`, "InvalidRequest"],
       [`{ id = "${ID}", enabled = false }`, "InvalidRequest"],
@@ -1051,6 +1065,8 @@ describe("project overage", () => {
   it("passes the provisioner's refusals through", () => {
     for (const [status, code] of [
       [403, "CardRequired"],
+      [403, "BillingHold"],
+      [402, "PaymentRequired"],
       [400, "CapOutOfRange"],
       [404, "NotFound"],
       [403, "AccountSuspended"],
