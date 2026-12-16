@@ -28,6 +28,11 @@
             "project": {
               "type": "string",
               "description": "Per-project billing: the project whose subscription flow cancel ends. Only with flow cancel."
+            },
+            "group": {
+              "type": "string",
+              "format": "did",
+              "description": "A group's own Portal, for a billing member of it: its invoices and cards. Not with project."
             }
           }
         }

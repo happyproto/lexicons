@@ -236,6 +236,22 @@
             "ref": "#project"
           },
           "description": "For its members: its live projects."
+        },
+        "name": {
+          "type": "string",
+          "description": "The name it was made with in the dashboard. Groups made elsewhere have none."
+        },
+        "movingIn": {
+          "type": "array",
+          "items": {
+            "type": "ref",
+            "ref": "#movingIn"
+          },
+          "description": "For its members: projects waiting to move into it until a billing member subscribes them."
+        },
+        "request": {
+          "type": "ref",
+          "ref": "#request"
         }
       }
     },
@@ -281,6 +297,54 @@
         },
         "state": {
           "type": "string"
+        }
+      }
+    },
+    "movingIn": {
+      "type": "object",
+      "required": [
+        "id",
+        "slug",
+        "from"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The project's id."
+        },
+        "slug": {
+          "type": "string"
+        },
+        "from": {
+          "type": "string",
+          "format": "did",
+          "description": "The group it's in now."
+        },
+        "subscribeBy": {
+          "type": "string",
+          "format": "datetime",
+          "description": "When the move is called off if nobody has subscribed it."
+        }
+      }
+    },
+    "request": {
+      "type": "object",
+      "description": "A Request still waiting for the group's admins.",
+      "required": [
+        "requestedBy"
+      ],
+      "properties": {
+        "requestedBy": {
+          "type": "string",
+          "format": "did"
+        },
+        "requestedAt": {
+          "type": "string",
+          "format": "datetime"
+        },
+        "message": {
+          "type": "string",
+          "description": "What the requester wrote, for the group's admins and the requester."
         }
       }
     }

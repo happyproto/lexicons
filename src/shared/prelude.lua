@@ -878,7 +878,8 @@ function billing.project_hold(h)
 end
 
 --- Each live project's own subscription: `{id, slug, status,
---- cancelAtPeriodEnd, recoveryAvailable, comped, discounted, plan?,
+--- cancelAtPeriodEnd, recoveryAvailable, replaceCardAvailable, comped,
+--- discounted, plan?,
 --- trialEndsAt?, currentPeriodEnd?, actionRequired?, hold?,
 --- unsubscribedAt?}`. A project with no subscription has status "none".
 function billing.projects(list, ctx)
@@ -899,6 +900,7 @@ function billing.projects(list, ctx)
         cancelAtPeriodEnd = p.cancel_at_period_end == true,
         actionRequired = invoice and { invoiceUrl = invoice } or nil,
         recoveryAvailable = type(p.recovery) == "table" and p.recovery.available == true,
+        replaceCardAvailable = type(p.replace_card) == "table" and p.replace_card.available == true,
         hold = billing.project_hold(p.hold),
         unsubscribedAt = billing.time(p.unsubscribed_at),
         comped = p.comped == true,
@@ -1008,11 +1010,15 @@ end
 
 --- Whether the caller is an admin of the group `body` (as groups.visible
 --- answers it).
-function groups.admin(body)
+function groups.has(body, wanted)
   for _, role in ipairs(type(body.roles) == "table" and body.roles or {}) do
-    if role == "admin" then return true end
+    if role == wanted then return true end
   end
   return false
+end
+
+function groups.admin(body)
+  return groups.has(body, "admin")
 end
 -- @endblock
 

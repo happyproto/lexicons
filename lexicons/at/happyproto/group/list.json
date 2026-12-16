@@ -38,6 +38,10 @@
                 "ref": "#status"
               },
               "description": "For each of dids that HappyProto knows, how far it is connected."
+            },
+            "handleDomain": {
+              "type": "string",
+              "description": "Where groups made in the dashboard get their handles, the label before it. Absent when groups can't be made here."
             }
           }
         }
@@ -195,6 +199,15 @@
         "projects": {
           "type": "integer",
           "description": "How many projects it holds."
+        },
+        "name": {
+          "type": "string",
+          "description": "The name it was made with in the dashboard."
+        },
+        "request": {
+          "type": "ref",
+          "ref": "at.happyproto.group.get#request",
+          "description": "A Request still waiting, for the group's admins and its requester."
         }
       }
     },

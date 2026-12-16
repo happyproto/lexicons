@@ -1,7 +1,10 @@
 -- at.happyproto.group.get
 --
 -- A group the caller is in, or started connecting: its card, and for its
--- members, its roster and projects. Anyone else's is NotFound, staff's too.
+-- members, its roster, its projects and the projects waiting to move into
+-- it. A Request still waiting names who asked and when; its message is for
+-- the group's admins and the requester. Anyone else's is NotFound, staff's
+-- too.
 
 -- @prelude gate, validate, urlencode, provisioner, groups
 
@@ -14,7 +17,8 @@ function handle(input, ctx)
 
   local g, missing = groups.visible(ctx, input.did)
   if not g then return missing end
-  local members, projects
+  local function opt(v) return type(v) == "string" and v or nil end
+  local members, projects, moving
   if g.member == true and type(g.members) == "table" then
     members = {}
     for _, m in ipairs(g.members) do
@@ -28,12 +32,24 @@ function handle(input, ctx)
     for _, p in ipairs(type(g.projects) == "table" and g.projects or {}) do
       projects[#projects + 1] = { id = p.id, slug = p.slug, url = p.public_url, state = p.observed_state }
     end
+    moving = {}
+    for _, m in ipairs(type(g.moving_in) == "table" and g.moving_in or {}) do
+      moving[#moving + 1] = { id = m.id, slug = m.slug, from = m.from, subscribeBy = opt(m.subscribe_by) }
+    end
   end
-  local function opt(v) return type(v) == "string" and v or nil end
+  local request
+  if type(g.request) == "table" and type(g.request.requested_by) == "string" then
+    request = {
+      requestedBy = g.request.requested_by,
+      requestedAt = opt(g.request.requested_at),
+      message = opt(g.request.message),
+    }
+  end
   return {
     group = {
       did = g.did,
       handle = opt(g.handle),
+      name = opt(g.name),
       status = g.status,
       statusReason = opt(g.status_reason),
       personal = g.personal == true,
@@ -48,6 +64,8 @@ function handle(input, ctx)
       roles = json.to_array(type(g.roles) == "table" and g.roles or {}),
       members = members and json.to_array(members) or nil,
       projects = projects and json.to_array(projects) or nil,
+      movingIn = moving and json.to_array(moving) or nil,
+      request = request,
     },
   }
 end

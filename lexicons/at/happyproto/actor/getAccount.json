@@ -468,6 +468,10 @@
         "discounted": {
           "type": "boolean",
           "description": "The closed-beta discount is on the project's subscription."
+        },
+        "replaceCardAvailable": {
+          "type": "boolean",
+          "description": "A billing member may put their own card on this group's project in place of the one paying for it (billing.replaceCard)."
         }
       }
     },
