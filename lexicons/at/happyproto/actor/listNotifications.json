@@ -129,7 +129,12 @@
             "closed_beta_reminder",
             "billing_hold",
             "trial_capped",
-            "maintenance"
+            "ingest_stopped",
+            "maintenance",
+            "move_requested",
+            "move_accepted",
+            "move_declined",
+            "move_needs_billing"
           ],
           "description": "What it is about, for an icon. Its words are in title and body."
         },
