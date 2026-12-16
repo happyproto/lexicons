@@ -104,6 +104,7 @@ describe("admin.getAutoscale and setAutoscalePaused", () => {
       autoscale: {
         enabled: true,
         paused: false,
+        maxHosts: 3,
         hosts: 1,
         inFlight: 0,
         costEur: "13.10",
@@ -137,7 +138,7 @@ describe("admin.getAutoscale and setAutoscalePaused", () => {
   test("a blocked autoscaler names the request holding it", async () => {
     await provisioner.state({
       autoscale: {
-        enabled: true, paused: false, paused_by: null, paused_at: null, hosts: 2, in_flight: 0,
+        enabled: true, paused: false, paused_by: null, paused_at: null, max_hosts: 3, hosts: 2, in_flight: 0,
         blocked_by: FAILED_ID, cost_eur: null, thresholds: THRESHOLDS, low_since: "2026-10-29T09:00:00Z",
         cooldown_until: "2026-10-29T16:00:00Z", current: { free_memory_mb: 0, free_disk_gb: 10 },
       },

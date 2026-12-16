@@ -70,6 +70,10 @@
           "description": "Passed through from the provisioner. Not expected here; declared because every provisioner refusal is mapped the same way."
         },
         {
+          "name": "InstanceLimit",
+          "description": "Passed through from the provisioner. Not expected here; declared because every provisioner refusal is mapped the same way."
+        },
+        {
           "name": "NoCapacity",
           "description": "Passed through from the provisioner. Not expected here; declared because every provisioner refusal is mapped the same way."
         },

@@ -67,6 +67,7 @@ beforeEach(async () => {
   const { customer, staff } = s.accounts;
   await provisioner.state({
     staff: [staff.did],
+    instanceLimit: 3,
     tenants: [
       tenant(RUNNING_ID, "alpha", customer.did),
       tenant(PROVISIONING_ID, "beta", customer.did, {

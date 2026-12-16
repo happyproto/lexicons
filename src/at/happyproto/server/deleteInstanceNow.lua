@@ -1,8 +1,8 @@
 -- at.happyproto.server.deleteInstanceNow
 --
 -- "Delete now" (HAP-511): give up one of the caller's deleted instances' 7-day
--- grace period, so the provisioner purges it at once and it stops counting
--- toward the instance limit. The restore goes with it. Customers only.
+-- grace period, so the provisioner purges it at once and frees its disk. The
+-- restore goes with it. Customers only; staff call the provisioner directly.
 --
 -- Ownership is checked here first, as in deleteInstance, with deleted
 -- instances included: those are the only ones this applies to.

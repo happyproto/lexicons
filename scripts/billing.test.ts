@@ -596,11 +596,13 @@ describe("billing refusals on instance changes", () => {
     expect(out.message).toBe("Fix this project's payment before changing its plan.");
   });
 
-  it("a create passes TrialPoolFull through", () => {
-    const { out } = run("server/createInstance", `{ slug = "my-app", plan = "hobby", idempotencyKey = "${KEY}" }`, {
-      "/v1/tenants": { status: 409, body: refusal("TrialPoolFull") },
-    });
-    expect(out.error).toBe("TrialPoolFull");
+  it("a create passes TrialPoolFull and InstanceLimit through", () => {
+    for (const code of ["TrialPoolFull", "InstanceLimit"]) {
+      const { out } = run("server/createInstance", `{ slug = "my-app", plan = "hobby", idempotencyKey = "${KEY}" }`, {
+        "/v1/tenants": { status: 409, body: refusal(code) },
+      });
+      expect(out.error).toBe(code);
+    }
   });
 });
 

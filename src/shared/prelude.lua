@@ -430,6 +430,7 @@ local PASSTHROUGH = {
   InvalidSlug = true,
   SlugTaken = true,
   NotEntitled = true,
+  InstanceLimit = true,
   NoCapacity = true,
   OperationInProgress = true,
   -- Staff suspended the owner's account (HAP-511).
@@ -1650,6 +1651,7 @@ local function public_autoscale(a)
     paused = a.paused == true,
     pausedBy = text_or_nil(a.paused_by),
     pausedAt = text_or_nil(a.paused_at),
+    maxHosts = number_or_nil(a.max_hosts),
     hosts = number_or_nil(a.hosts),
     inFlight = number_or_nil(a.in_flight),
     blockedBy = text_or_nil(a.blocked_by),

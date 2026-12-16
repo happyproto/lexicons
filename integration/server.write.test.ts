@@ -90,6 +90,7 @@ beforeEach(async () => {
   await provisioner.reset();
   const { customer } = s.accounts;
   await provisioner.state({
+    instanceLimit: 10,
     tenants: [
       tenant(RUNNING_ID, "alpha", customer.did),
       tenant(SOMEONE_ELSES_ID, "gamma", "did:plc:someoneelseentirely"),
@@ -234,6 +235,7 @@ describe("server.createInstance", () => {
   test("a provisioner refusal passes through with its code and message", async () => {
     const refusals: [number, string][] = [
       [409, "SlugTaken"],
+      [409, "InstanceLimit"],
       [503, "NoCapacity"],
       [409, "OperationInProgress"],
       [404, "NotFound"],

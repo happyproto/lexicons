@@ -13,7 +13,7 @@
  * stored, so a retry runs again.
  *
  * Control routes, all under /__:
- *   POST /__state    seed { tenants?, operations?, plans?, hosts?, staff?,
+ *   POST /__state    seed { tenants?, operations?, plans?, hosts?, staff?, instanceLimit?,
  *                    entitlementMode?, invites?, accountTerms?, accountTermsAt?, termsPrevious?,
  *                    maintenanceUnsubscribed? }. maintenanceUnsubscribed lists
  *                    the DIDs that used a notice's one-click unsubscribe. accountTerms maps a DID to
@@ -95,6 +95,7 @@ function fresh() {
     plans: DEFAULT_PLANS as Json[],
     hosts: [] as Json[],
     staff: [] as string[],
+    instanceLimit: 3,
     /** DID -> `{email, email_confirmed, email_seen_at}`, as accounts holds them. */
     accountEmails: {} as Record<string, Json>,
     /** DID -> the uri of its preferences space, once recorded (HAP-463). */
@@ -142,6 +143,7 @@ function fresh() {
       paused: false,
       paused_by: null,
       paused_at: null,
+      max_hosts: 3,
       hosts: 1,
       in_flight: 0,
       blocked_by: null,
@@ -515,6 +517,10 @@ function createTenant(body: Json, actor: string, staff: boolean): Response {
   if (refused) return refused;
   if (!state.plans.some((p) => p.id === body.plan)) {
     return error(400, "UnknownPlan", "no such plan");
+  }
+  const owned = state.tenants.filter((t) => t.owner_did === body.owner_did && !t.deleted_at);
+  if (owned.length >= state.instanceLimit) {
+    return error(409, "InstanceLimit", "this account has the maximum number of instances");
   }
   if (state.tenants.some((t) => t.slug === body.slug)) {
     return error(409, "SlugTaken", "that slug is taken");

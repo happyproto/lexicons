@@ -34,6 +34,7 @@ export const provisioner = {
     plans?: any[];
     hosts?: any[];
     staff?: string[];
+    instanceLimit?: number;
     entitlementMode?: "invite" | "staff";
     /** DID -> `{plan, queued_at, notified_at}`: the capacity queue. */
     capacityWaits?: Record<string, any>;
