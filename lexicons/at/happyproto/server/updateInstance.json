@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "procedure",
-      "description": "Move one of the caller's instances to another plan or HappyView release, and start a job that follows the change. Customers only.",
+      "description": "Move one of the caller's instances to another plan or HappyView release, and start a job that follows the change. Customers only. A downgrade of a paid-up project waits for the end of its billing period and starts no job; asking for the plan the instance already has calls that downgrade off (cancelled).",
       "input": {
         "encoding": "application/json",
         "schema": {
@@ -37,13 +37,18 @@
         "encoding": "application/json",
         "schema": {
           "type": "object",
-          "required": [
-            "jobId"
-          ],
           "properties": {
             "jobId": {
               "type": "string",
-              "description": "The background job following the change. Poll it with at.happyproto.server.getJob."
+              "description": "The background job following the change. Poll it with at.happyproto.server.getJob. Absent when nothing changes on the instance now."
+            },
+            "pendingPlan": {
+              "type": "ref",
+              "ref": "#pendingPlan"
+            },
+            "cancelled": {
+              "type": "boolean",
+              "description": "True when the change called off a pending downgrade."
             }
           }
         }
@@ -250,6 +255,24 @@
           "description": "The provisioner is unreachable, not configured, or answered with an error it does not explain to callers, or the job could not be started."
         }
       ]
+    },
+    "pendingPlan": {
+      "type": "object",
+      "description": "A downgrade waiting for the end of the billing period paid for. The instance keeps its plan until then.",
+      "required": [
+        "plan",
+        "at"
+      ],
+      "properties": {
+        "plan": {
+          "type": "string",
+          "description": "The plan the instance moves to."
+        },
+        "at": {
+          "type": "string",
+          "format": "datetime"
+        }
+      }
     }
   }
 }

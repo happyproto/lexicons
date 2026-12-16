@@ -7,6 +7,10 @@
  * importing it registers no tests.
  */
 export const HARNESS = String.raw`
+-- JSON null as HappyView decodes it: a sentinel that is none of JSON's other
+-- types. Any userdata stands in.
+__null = io.stdout
+
 local function __encode(v)
   local t = type(v)
   if v == nil then return "null" end

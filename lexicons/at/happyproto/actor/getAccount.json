@@ -428,6 +428,10 @@
         "cancelAtPeriodEnd": {
           "type": "boolean"
         },
+        "pendingPlan": {
+          "type": "ref",
+          "ref": "at.happyproto.server.updateInstance#pendingPlan"
+        },
         "actionRequired": {
           "type": "ref",
           "ref": "#actionRequired"

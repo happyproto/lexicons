@@ -538,6 +538,52 @@ describe("billing refusals on instance changes", () => {
     }
   });
 
+  it("a downgrade that waits for the period end answers its plan and date, and starts no job", () => {
+    const owned = { status: 200, body: `{ tenant = { id = "${ID}", owner_did = "did:plc:alice" } }` };
+    const change = (status: number, body: string, extra = "") =>
+      run("server/updateInstance", `{ id = "${ID}", plan = "starter"${extra}, idempotencyKey = "${KEY}" }`, {
+        [`patch /v1/tenants/${ID}`]: { status, body },
+        [`get /v1/tenants/${ID}`]: owned,
+      });
+    const waits = change(200, `{ pending_plan = { plan = "starter", at = "2027-01-16T15:00:00Z" } }`);
+    expect(waits.out).toEqual({ pendingPlan: { plan: "starter", at: "2027-01-16T15:00:00Z" } });
+    expect(waits.calls.filter((c) => c.fn === "job")).toEqual([]);
+
+    expect(change(200, `{ pending_plan = __null }`).out).toEqual({ cancelled: true });
+
+    const both = change(
+      202,
+      `{ operation = { id = "op-1" }, pending_plan = { plan = "starter", at = "2027-01-16T15:00:00Z" } }`,
+      `, version = "3.1.0"`,
+    );
+    expect(both.out).toEqual({ jobId: "job-0001", pendingPlan: { plan: "starter", at: "2027-01-16T15:00:00Z" } });
+    expect(change(202, `{ operation = { id = "op-1" }, pending_plan = __null }`).out).toEqual({ jobId: "job-0001", cancelled: true });
+    expect(change(202, `{ operation = { id = "op-1" } }`).out).toEqual({ jobId: "job-0001" });
+
+    for (const body of [`{}`, `{ pending_plan = { plan = "starter", at = "soon" } }`, `{ pending_plan = "starter" }`]) {
+      expect(change(200, body).out.error).toBe("Upstream");
+    }
+  });
+
+  it("a project's pending plan is carried only whole", () => {
+    const read = (pending: string) =>
+      run(
+        "actor/getAccount",
+        "{}",
+        {
+          "/v1/account": {
+            status: 200,
+            body: `{ instance_count = 1, instance_limit = 3, billing = { status = "none", billing_model = "project", projects = {
+              { tenant_id = "${ID}", slug = "my-app", status = "active", plan = "pro", pending_plan = ${pending} } } } }`,
+          },
+        },
+      ).out.billing.projects[0].pendingPlan;
+    expect(read(`{ plan = "starter", at = "2027-01-16T15:00:00Z" }`)).toEqual({ plan: "starter", at: "2027-01-16T15:00:00Z" });
+    expect(read("__null")).toBeUndefined();
+    expect(read(`{ plan = "starter" }`)).toBeUndefined();
+    expect(read(`{ plan = "starter", at = "soon" }`)).toBeUndefined();
+  });
+
   it("a plan change on a project whose payment failed asks for the payment to be fixed", () => {
     const { out } = run("server/updateInstance", `{ id = "${ID}", plan = "pro", idempotencyKey = "${KEY}" }`, {
       [`patch /v1/tenants/${ID}`]: {
@@ -685,6 +731,7 @@ describe("per-project billing on actor.getAccount", () => {
       account(`, billing = { status = "none", billing_model = "project", trial_available = false, projects = {
         { tenant_id = "${ID}", slug = "my-app", status = "past_due", plan = "pro", trial_ends_at = "nope",
           current_period_end = "2026-12-21T15:00:00Z", cancel_at_period_end = true,
+          pending_plan = { plan = "starter", at = "2026-12-21T15:00:00Z" },
           action_required = { invoice_url = "https://invoice.stripe.com/i/x" }, recovery = { available = true },
           hold = { reason = "payment_failed", at = "2026-12-10T15:00:00Z", data_kept_until = "2027-01-09T15:00:00Z" },
           comped = false, discounted = true, subscription_id = "sub_secret" },
@@ -708,6 +755,7 @@ describe("per-project billing on actor.getAccount", () => {
         plan: "pro",
         currentPeriodEnd: "2026-12-21T15:00:00Z",
         cancelAtPeriodEnd: true,
+        pendingPlan: { plan: "starter", at: "2026-12-21T15:00:00Z" },
         actionRequired: { invoiceUrl: "https://invoice.stripe.com/i/x" },
         recoveryAvailable: true,
         hold: { reason: "payment_failed", at: "2026-12-10T15:00:00Z", dataKeptUntil: "2027-01-09T15:00:00Z" },
