@@ -1,13 +1,13 @@
 -- at.happyproto.actor.getAccount
 --
 -- Is the caller a customer, and how many instances do they have? Any
--- signed-in caller: this is how someone not yet invited finds
--- that out, so it is not customer-gated. It reports the customer gate's
+-- signed-in caller: this is how someone not yet invited finds that out, so it
+-- is not customer-gated. It reports the customer gate's
 -- answer instead of acting on it.
 --
 -- Only a customer costs a provisioner call; anyone else gets zeros.
 
--- @prelude gate, provisioner, billing
+-- @prelude gate, provisioner, billing, json
 
 function handle(input, ctx)
   if not ctx.caller_did or ctx.caller_did == "" then
@@ -38,9 +38,21 @@ function handle(input, ctx)
       kind = (w.kind == "create" or w.kind == "trial") and w.kind or nil,
     }
   end
+  local deleted = {}
+  if type(body.deleted_instances) == "table" then
+    for _, d in ipairs(body.deleted_instances) do
+      if type(d) == "table" and type(d.id) == "string" and type(d.slug) == "string"
+        and type(d.deleted_at) == "string" and type(d.purge_after) == "string" then
+        deleted[#deleted + 1] = { id = d.id, slug = d.slug, deletedAt = d.deleted_at, purgeAfter = d.purge_after }
+      end
+    end
+  end
   return {
     isCustomer = true,
     instanceCount = body.instance_count,
+    -- Fields a provisioner from before the open beta leaves out.
+    deletedInstanceCount = type(body.deleted_instance_count) == "number" and body.deleted_instance_count or 0,
+    deletedInstances = json.to_array(deleted),
     suspended = body.suspended == true,
     capacityWait = wait,
     -- Absent while billing is off.

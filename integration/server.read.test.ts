@@ -552,6 +552,8 @@ describe("actor.getAccount", () => {
     expect(await ok(GET_ACCOUNT, "customer")).toEqual({
       isCustomer: true,
       instanceCount: 2,
+      deletedInstanceCount: 0,
+      deletedInstances: [],
       suspended: false,
       trialPoolFull: false,
     });

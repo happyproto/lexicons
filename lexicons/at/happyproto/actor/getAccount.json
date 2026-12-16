@@ -22,6 +22,18 @@
               "type": "integer",
               "description": "The caller's instances that are not deleted. 0 for a non-customer."
             },
+            "deletedInstanceCount": {
+              "type": "integer",
+              "description": "The caller's deleted instances still in their 7-day grace period."
+            },
+            "deletedInstances": {
+              "type": "array",
+              "description": "Those deleted instances, oldest first, which the caller can delete now (server.deleteInstanceNow).",
+              "items": {
+                "type": "ref",
+                "ref": "#deletedInstance"
+              }
+            },
             "suspended": {
               "type": "boolean",
               "description": "Whether staff have suspended the account."
@@ -127,6 +139,32 @@
             "trial"
           ],
           "description": "create: no room for the plan. trial: waiting for a trial place without a card."
+        }
+      }
+    },
+    "deletedInstance": {
+      "type": "object",
+      "required": [
+        "id",
+        "slug",
+        "deletedAt",
+        "purgeAfter"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "slug": {
+          "type": "string"
+        },
+        "deletedAt": {
+          "type": "string",
+          "format": "datetime"
+        },
+        "purgeAfter": {
+          "type": "string",
+          "format": "datetime",
+          "description": "When it is purged unless deleted now; until then it can be restored on request."
         }
       }
     },

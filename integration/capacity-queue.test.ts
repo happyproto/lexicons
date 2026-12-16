@@ -23,7 +23,7 @@ const GONE = "99999999-9999-4999-8999-999999999999";
 const later = new Date(Date.now() + 5 * 86_400_000).toISOString();
 
 describe("deleted instances in their grace period", () => {
-  test("Delete now purges one", async () => {
+  test("are listed, and Delete now frees them", async () => {
     await provisioner.state({
       tenants: [
         {
@@ -47,11 +47,17 @@ describe("deleted instances in their grace period", () => {
         },
       ],
     });
+    const account = await ok("at.happyproto.actor.getAccount", "customer");
+    expect(account.deletedInstanceCount).toBe(1);
+    expect(account.deletedInstances).toEqual([
+      { id: GONE, slug: "cust-gone", deletedAt: "2026-12-07T15:00:00Z", purgeAfter: later },
+    ]);
     expect(
       await ok("at.happyproto.server.deleteInstanceNow", "customer", {
         input: { id: GONE, idempotencyKey: crypto.randomUUID() },
       }),
     ).toEqual({ purging: true });
+    expect((await ok("at.happyproto.actor.getAccount", "customer")).deletedInstances).toEqual([]);
     await fails("at.happyproto.server.deleteInstanceNow", "outsider", "Forbidden", {
       input: { id: GONE, idempotencyKey: crypto.randomUUID() },
     });
@@ -96,6 +102,7 @@ describe("capacity queue", () => {
       room: false,
     });
     expect(account.suspended).toBe(false);
+    expect(account.deletedInstanceCount).toBe(0);
 
     const left = await ok("at.happyproto.actor.leaveCapacityQueue", "customer", {
       input: { idempotencyKey: crypto.randomUUID() },

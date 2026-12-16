@@ -591,6 +591,13 @@ function upgradeTenant(tenant: Json, body: Json, actor: string): Response {
 }
 
 /** GET /v1/account's body for `actor`. */
+/** The actor's deleted tenants still in their grace period. */
+function inGrace(actor: string): Json[] {
+  return state.tenants.filter(
+    (t) => t.owner_did === actor && t.deleted_at && !t.purged_at && t.purge_after && Date.parse(t.purge_after) > Date.now(),
+  );
+}
+
 function accountBody(actor: string): Json {
   const count = state.tenants.filter((t) => t.owner_did === actor && !t.deleted_at).length;
   const recorded = state.accountEmails[actor] ?? {};
@@ -606,6 +613,13 @@ function accountBody(actor: string): Json {
     terms_accepted: state.accountTerms[actor] === TERMS_VERSION || onPreviousTerms(actor),
     terms_accepted_version: state.accountTerms[actor] ?? null,
     terms_accepted_at: state.accountTermsAt[actor] ?? null,
+    deleted_instance_count: inGrace(actor).length,
+    deleted_instances: inGrace(actor).map((t) => ({
+      id: t.id,
+      slug: t.slug,
+      deleted_at: t.deleted_at,
+      purge_after: t.purge_after,
+    })),
     suspended: Boolean(state.suspended[actor]),
     capacity_wait: state.capacityWaits[actor] ?? null,
     signed_up: state.signedUp.includes(actor),
