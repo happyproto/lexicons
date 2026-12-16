@@ -47,6 +47,7 @@ function handle(input, ctx)
       name = opt(g.name),
       status = g.status,
       statusReason = type(g.status_reason) == "string" and g.status_reason or nil,
+      disconnectedAt = opt(g.disconnected_at),
       personal = g.personal == true,
       roles = json.to_array(type(g.roles) == "table" and g.roles or {}),
       projects = tonumber(g.projects) or 0,

@@ -25,5 +25,5 @@ function handle(input, ctx)
   local found, role = members.tenant(ctx, id, access)
   if not found then return role end
   local instance = public_instance(found.tenant, found.current_operation)
-  return { instance = members.standing(instance, found.tenant, found.grant, role) }
+  return { instance = members.standing(instance, found.tenant, found.grant, role, found.move) }
 end

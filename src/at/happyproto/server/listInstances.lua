@@ -13,7 +13,7 @@
 -- @prelude gate, urlencode, provisioner, members, instance
 
 local function listed(t, role)
-  return members.standing(public_instance(t, t.current_operation), t, t.grant, role)
+  return members.standing(public_instance(t, t.current_operation), t, t.grant, role, t.move)
 end
 
 function handle(input, ctx)

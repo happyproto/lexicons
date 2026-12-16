@@ -1,8 +1,8 @@
 -- at.happyproto.billing.subscribeMove
 --
--- Start the Checkout that subscribes a project waiting to move into a group
--- (server.moveInstance), on that group's payer, for a billing member of it,
--- and hand back its URL. Customers only.
+-- Start the Checkout that subscribes a project waiting to move into
+-- `group` (server.moveInstance), on that group's payer, for a billing member
+-- of it, and hand back its URL. Customers only.
 --
 -- A project paid to its period end is first charged then, with nothing
 -- prorated, and its old subscription ends with that period. A trial is
@@ -12,7 +12,7 @@
 -- Stripe sends the caller back to the project's page, which confirms it with
 -- billing.confirmCheckout.
 
--- @prelude gate, validate, provisioner, billing
+-- @prelude gate, validate, urlencode, provisioner, billing, groups
 
 function handle(input, ctx)
   local refused = gate_customer(ctx)
@@ -22,6 +22,14 @@ function handle(input, ctx)
   end
   if not is_uuid(input.id) then
     return failure("InvalidRequest", "id must be a project id.")
+  end
+  if not is_did(input.group) then
+    return failure("InvalidRequest", "group must be the DID of the group it moves to.")
+  end
+  local g, missing = groups.visible(ctx, input.group)
+  if not g then return missing end
+  if not groups.has(g, "billing") then
+    return failure("InsufficientRole", "Subscribing a project that moves here needs the billing role in this group.")
   end
 
   local id = input.id

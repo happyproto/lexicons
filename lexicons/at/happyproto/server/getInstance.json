@@ -213,6 +213,11 @@
             ]
           },
           "description": "The caller's roles in its group. Empty for its team alone."
+        },
+        "move": {
+          "type": "ref",
+          "ref": "at.happyproto.server.moveInstance#move",
+          "description": "For a member of its group: the group it waits to move to, until a billing member there subscribes it."
         }
       }
     },

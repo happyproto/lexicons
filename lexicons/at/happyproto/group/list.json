@@ -208,6 +208,11 @@
           "type": "ref",
           "ref": "at.happyproto.group.get#request",
           "description": "A Request still waiting, for the group's admins and its requester."
+        },
+        "disconnectedAt": {
+          "type": "string",
+          "format": "datetime",
+          "description": "When it disconnected."
         }
       }
     },

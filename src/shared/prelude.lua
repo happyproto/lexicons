@@ -637,13 +637,19 @@ end
 
 --- `instance` with the caller's standing on its project: `role` (`owner` or
 --- `member`), the caller's roles in its group, and, for a group member, the
---- group or person that owns it.
-function members.standing(instance, tenant, grant, role)
+--- group or person that owns it, and the group it waits to move to.
+function members.standing(instance, tenant, grant, role, move)
   local roles = type(grant) == "table" and type(grant.roles) == "table" and grant.roles or {}
   instance.role = role
   instance.roles = json.to_array(roles)
-  -- Its team alone doesn't learn who owns it.
+  -- Its team alone doesn't learn who owns it, or where it's going.
   instance.ownerDid = #roles > 0 and tenant.owner_did or nil
+  if #roles > 0 and type(move) == "table" and type(move.to) == "string" then
+    instance.move = {
+      to = move.to,
+      subscribeBy = type(move.subscribe_by) == "string" and move.subscribe_by or nil,
+    }
+  end
   return instance
 end
 -- @endblock

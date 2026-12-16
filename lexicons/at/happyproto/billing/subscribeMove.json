@@ -11,12 +11,18 @@
           "type": "object",
           "required": [
             "id",
+            "group",
             "idempotencyKey"
           ],
           "properties": {
             "id": {
               "type": "string",
               "description": "The project's id."
+            },
+            "group": {
+              "type": "string",
+              "format": "did",
+              "description": "The group it moves to (group.get's movingIn)."
             },
             "idempotencyKey": {
               "type": "string",
@@ -278,6 +284,50 @@
         {
           "name": "MoveNotAvailable",
           "description": "The project's subscription can't be moved now."
+        },
+        {
+          "name": "ConfirmationMismatch",
+          "description": "Type the group's handle to confirm."
+        },
+        {
+          "name": "GroupInProgress",
+          "description": "One of your groups is still being made. Try again in a moment."
+        },
+        {
+          "name": "GroupNotFound",
+          "description": "That isn't a group, or its host doesn't say where it lives."
+        },
+        {
+          "name": "GroupsUnavailable",
+          "description": "Groups are unavailable right now. Try again later."
+        },
+        {
+          "name": "HandleTaken",
+          "description": "That handle is taken."
+        },
+        {
+          "name": "InvalidGroup",
+          "description": "That isn't a group's DID."
+        },
+        {
+          "name": "InvalidHandle",
+          "description": "That handle can't be used for a group."
+        },
+        {
+          "name": "InvalidName",
+          "description": "A group's name is 1 to 64 characters."
+        },
+        {
+          "name": "TermsOutdated",
+          "description": "The terms have changed. Accept the new ones to continue."
+        },
+        {
+          "name": "TermsRequired",
+          "description": "Accept the terms to continue."
+        },
+        {
+          "name": "TooManyGroups",
+          "description": "You've made as many groups as you can today. Try again tomorrow."
         },
         {
           "name": "Upstream",

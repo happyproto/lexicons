@@ -268,10 +268,6 @@
           "description": "The project's billing period ends within the next hour and a half: try again once it renews."
         },
         {
-          "name": "PastDue",
-          "description": "The project's last payment failed: it can't move to another payer until it's paid."
-        },
-        {
           "name": "NoMove",
           "description": "The project isn't waiting to move."
         },
