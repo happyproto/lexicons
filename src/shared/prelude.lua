@@ -1472,11 +1472,15 @@ local function is_deployment(op)
 end
 
 --- "owner", "system" or "staff": who asked, without naming a staff member.
+--- The owner's side is the provisioner's `requested_by_owner` (a group's
+--- member, a personal group's person); a provisioner without it names only
+--- the owner itself.
 local function requester(op, owner_did)
   local by = op.requested_by
-  if by == owner_did then return "owner" end
   if type(by) == "string" and by:sub(1, 7) == "system:" then return "system" end
-  return "staff"
+  local mine = op.requested_by_owner
+  if mine == nil then mine = by == owner_did end
+  return mine == true and "owner" or "staff"
 end
 
 --- The owner's message for a failed operation, or nil when its code's

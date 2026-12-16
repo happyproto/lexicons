@@ -514,6 +514,17 @@ describe("deployment shapes", () => {
     expect(sys.r1.requestedBy).toBe("system");
   });
 
+  it("takes the provisioner's word on who is the owner's side", () => {
+    const group = "did:plc:alicegroup";
+    const asked = (extra: string) => run(`return public_deployment(${OP(extra)}, "${group}")`).r1.requestedBy;
+    expect(asked("requested_by_owner = true")).toBe("owner");
+    expect(asked('requested_by = "did:plc:staff", requested_by_owner = false')).toBe("staff");
+    expect(asked(`requested_by = "${group}"`)).toBe("owner");
+    expect(asked("")).toBe("staff");
+    expect(JSON.stringify(run(`return public_deployment(${OP("requested_by_owner = true")}, "${group}")`).r1))
+      .not.toContain("requested_by");
+  });
+
   it("marks what started the container", () => {
     const cases: [string, string, boolean][] = [
       ["create", "{}", true],
