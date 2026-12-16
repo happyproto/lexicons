@@ -72,6 +72,10 @@
           "description": "Passed through from the provisioner: the project's group is disconnected, so the project is read-only."
         },
         {
+          "name": "GroupInProgress",
+          "description": "One of your groups is still being made. Try again in a moment."
+        },
+        {
           "name": "GroupNotFound",
           "description": "That isn't a group, or its host doesn't say where it lives."
         },
@@ -149,7 +153,7 @@
         },
         {
           "name": "TooManyGroups",
-          "description": "You've made as many groups as you can."
+          "description": "You've made as many groups as you can today. Try again tomorrow."
         },
         {
           "name": "Upstream",
