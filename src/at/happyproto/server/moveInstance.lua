@@ -40,7 +40,7 @@ function handle(input, ctx)
     elseif code == "TrialProject" then
       return failure("TrialProject", "This project is on a trial. Subscribe it before moving it.")
     elseif code == "ProjectBilled" then
-      return failure("ProjectBilled", "Another account pays for this project, so it can't move to this group yet.")
+      return failure("ProjectBilled", "Another account pays for this group, so this project can't move to it.")
     elseif code == "BillingClosed" then
       return failure("BillingClosed", "This group's billing was closed.")
     end
