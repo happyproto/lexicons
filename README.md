@@ -352,15 +352,17 @@ write policy is a managing-app policy naming `HAPPYPROTO_APP`. The provisioner
 records its uri, because a script cannot look a space up by creator, type and
 key.
 
-It holds two records, at rkey `self`, written only as the owner. Their
-lexicons are in `lexicons/at/happyproto/preferences/`; HappyView validates no
-space record against them, and each has a `record.index` script that stores
-nothing, so a copy published to a public repo is dropped:
+Its records are written only as the owner. Their lexicons are in
+`lexicons/at/happyproto/preferences/`; HappyView validates no space record
+against them, and each has a `record.index` script that stores nothing, so a
+copy published to a public repo is dropped:
 
 | Collection | Record |
 | --- | --- |
-| `at.happyproto.preferences.contact` | `{email?, pendingEmail?, source: "pds" \| "owner", updatedAt}`. No `email`: the owner removed theirs. `pendingEmail`: a change waiting for its link |
-| `at.happyproto.preferences.notices` | `{maintenance, updatedAt}`; none means maintenance emails are on |
+| `at.happyproto.preferences.contact` | At `self`: `{email?, pendingEmail?, source: "pds" \| "owner", updatedAt}`. No `email`: the owner removed theirs. `pendingEmail`: a change waiting for its link |
+| `at.happyproto.preferences.notices` | At `self`: `{maintenance, updatedAt}`; none means maintenance emails are on |
+| `at.happyproto.preferences.notification` | One per notification, at the id the provisioner gave it: `{kind, title, body?, project?, group?, link?, createdAt, readAt?}` |
+| `at.happyproto.preferences.notificationState` | At `self`: `{seenAt, updatedAt}`; every notification created at or before `seenAt` is read |
 
 No space is created until the provisioner's `GET /v1/account` says
 `contact_email` is on (its `EMAIL_PROOF_KEY` is set). A new space's uri is
@@ -374,6 +376,22 @@ the notices record; `actor.getContact` reads both. Whether an address is the
 owner's is the provisioner's to say: it keeps an HMAC of each proven address,
 never the address. Only an opened link proves one, so an address seeded from
 the PDS starts unproven and is not mailed until its owner confirms it.
+
+### Notifications
+
+Every owner notice and maintenance notice the provisioner queues is also a
+notification in the dashboard. The provisioner can't write a preferences
+space (only its owner can), so it keeps the ones not yet copied and answers
+them, already worded, at `GET /v1/account/notifications/pending`.
+`actor.listNotifications`, running as the owner, copies each new one into the
+space at its id, marks them copied (`POST /v1/account/notifications/delivered`),
+drops what is past the newest 100 or 90 days, and answers the list newest
+first with the unread count. One already in the space is never written again,
+so a lost mark can't undo its `readAt`. `actor.markNotificationsRead` sets
+`readAt` on the ones named, or `seenAt` to the newest held for `all`.
+
+Without a space, both read the provisioner's list as it is, and marking one
+read marks it copied there, so it is not shown again.
 
 ## Script variables
 

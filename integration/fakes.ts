@@ -68,6 +68,8 @@ export const provisioner = {
     trialPoolFull?: boolean;
     /** DIDs that used a notice's one-click unsubscribe. */
     maintenanceUnsubscribed?: string[];
+    /** DID -> its notifications as the provisioner words them, until marked copied. */
+    notifications?: Record<string, any[]>;
   }) => post(`${PROVISIONER_URL}/__state`, state),
   /** The next `method path` request gets this reply, once. */
   script: (method: string, path: string, status: number, body: unknown) =>

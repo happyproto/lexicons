@@ -1,0 +1,28 @@
+{
+  "lexicon": 1,
+  "id": "at.happyproto.preferences.notificationState",
+  "defs": {
+    "main": {
+      "type": "record",
+      "description": "An account's notification read state, at rkey self in the account's at.happyproto.preferences/self space, written only as its owner. Every notification created at or before seenAt is read. Kept in that space, never in a public repo: HappyProto drops any such record published to one.",
+      "key": "literal:self",
+      "record": {
+        "type": "object",
+        "required": [
+          "seenAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "seenAt": {
+            "type": "string",
+            "format": "datetime"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "datetime"
+          }
+        }
+      }
+    }
+  }
+}
