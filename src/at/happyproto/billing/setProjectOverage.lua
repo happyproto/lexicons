@@ -2,7 +2,7 @@
 --
 -- Turn overage on for one of the caller's projects with a spend cap, change
 -- the cap, or turn it off. The provisioner stops or restarts the project's
--- ingest to match at once. The owner only, as getProjectOverage.
+-- ingest to match at once. Its owner, or a billing member of its group.
 
 -- @prelude gate, validate, provisioner, records
 
@@ -43,7 +43,7 @@ function handle(input, ctx)
       return failure("CapOutOfRange", "The spend cap must be from $1 to $100,000.")
     end
   end
-  local found, missing = owned_tenant(ctx, id)
+  local found, missing = owned_tenant(ctx, id, "billing")
   if not found then return missing end
 
   local status, body = provisioner(ctx, "PUT", "/v1/tenants/" .. id .. "/overage",

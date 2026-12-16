@@ -950,7 +950,11 @@ describe("billing.createPortalSession per project", () => {
 });
 
 describe("project overage", () => {
-  const OWNED = { status: 200, body: `{ tenant = { id = "${ID}", owner_did = "did:plc:alice" } }` };
+  const OWNED = { status: 200, body: `{ tenant = { id = "${ID}", owner_did = "did:plc:alice" }, role = "owner" }` };
+  const GROUP = (roles: string) => ({
+    status: 200,
+    body: `{ tenant = { id = "${ID}", owner_did = "did:plc:team" }, role = "member", grant = { roles = { ${roles} } } }`,
+  });
   const OVERAGE = `{
     enabled = true, cap_cents = 500, enabled_at = "2026-12-16T20:00:00Z", spent_cents = 120,
     period = { start = "2026-12-01", ["end"] = "2027-01-01" }, can_enable = true, exempt = false,
@@ -1084,5 +1088,28 @@ describe("project overage", () => {
       );
       expect(out.error).toBe(code);
     }
+  });
+
+  it("lets any member of the project's group read it, and only billing members change it", () => {
+    const read = run("billing/getProjectOverage", `{ id = "${ID}" }`, {
+      [`/v1/tenants/${ID}`]: GROUP(`"deployer"`),
+      [`/v1/tenants/${ID}/overage`]: { status: 200, body: OVERAGE },
+    });
+    expect(read.out).toEqual(PUBLIC);
+    const set = (roles: string) =>
+      run(
+        "billing/setProjectOverage",
+        `{ id = "${ID}", enabled = true, capCents = 500, idempotencyKey = "${KEY}" }`,
+        {
+          [`/v1/tenants/${ID}`]: GROUP(roles),
+          [`/v1/tenants/${ID}/overage`]: { status: 200, body: OVERAGE },
+        },
+      );
+    const refused = set(`"deployer"`);
+    expect(refused.out.error).toBe("InsufficientRole");
+    expect(refused.calls.some((c) => c.url?.endsWith("/overage"))).toBe(false);
+    const allowed = set(`"billing"`);
+    expect(allowed.out).toEqual(PUBLIC);
+    expect(allowed.calls.some((c) => c.url?.endsWith("/overage"))).toBe(true);
   });
 });
