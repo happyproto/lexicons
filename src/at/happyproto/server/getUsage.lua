@@ -18,7 +18,7 @@ function handle(input, ctx)
   if not is_uuid(id) then
     return failure("InvalidRequest", "id must be a UUID.")
   end
-  local found, missing = owned_tenant(ctx, id)
+  local found, missing = owned_tenant(ctx, id, "member")
   if not found then return missing end
 
   -- Safe in the path: is_uuid admits only hex digits and hyphens.

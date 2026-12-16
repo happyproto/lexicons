@@ -36,6 +36,11 @@
             "withCard": {
               "type": "boolean",
               "description": "Per-project billing: false asks for the account's one card-free trial. Every other project takes a card. Ignored on the account model. Defaults to true."
+            },
+            "group": {
+              "type": "string",
+              "format": "did",
+              "description": "The group to create it in. Without one, it goes in the caller's personal group."
             }
           }
         }
@@ -267,8 +272,28 @@
           "description": "The project's Checkout was paid before it could be cancelled, so the project was created instead."
         },
         {
+          "name": "InsufficientRole",
+          "description": "The caller's role in the project's group is short of what this needs."
+        },
+        {
+          "name": "GroupStale",
+          "description": "Passed through from the provisioner: the project's group's roles couldn't be confirmed recently. Try again shortly."
+        },
+        {
+          "name": "GroupUnreachable",
+          "description": "Passed through from the provisioner: the project's group's host didn't answer, so its roles couldn't be confirmed."
+        },
+        {
+          "name": "GroupDisconnected",
+          "description": "Passed through from the provisioner: the project's group is disconnected, so the project is read-only."
+        },
+        {
           "name": "Upstream",
           "description": "The provisioner is unreachable, not configured, or answered with an error it does not explain to callers, or the job could not be started."
+        },
+        {
+          "name": "GroupTermsRequired",
+          "description": "An admin of the group has to accept the terms for it before projects can be made in it."
         }
       ]
     },

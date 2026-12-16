@@ -3,8 +3,9 @@
 -- Create an instance for the caller, and start the job that follows its
 -- provisioning. Customers only: a project member gets InviteRequired.
 --
--- The instance is always the caller's own: owner_did is ctx.caller_did, never
--- an input. The idempotencyKey travels as Idempotency-Key, so a double-click
+-- The project goes in `group`, a group the caller may create projects in,
+-- or without one in the caller's personal group, which the provisioner
+-- makes on their first. The caller is always ctx.caller_did, never an input. The idempotencyKey travels as Idempotency-Key, so a double-click
 -- or a network retry gets the first reply back -- the same instance and the
 -- same operation -- instead of a second tenant or SlugTaken.
 --
@@ -46,12 +47,16 @@ function handle(input, ctx)
     end
     terms = { terms_version = t.termsVersion, text_version = t.textVersion, text = t.text }
   end
+  if input.group ~= nil and not is_did(input.group) then
+    return failure("InvalidRequest", "group must be a DID.")
+  end
   if input.withCard ~= nil and type(input.withCard) ~= "boolean" then
     return failure("InvalidRequest", "withCard must be true or false.")
   end
 
   local status, body = provisioner(ctx, "POST", "/v1/tenants", {
     owner_did = ctx.caller_did,
+    group = input.group,
     slug = input.slug,
     plan = input.plan,
     terms = terms,
@@ -60,6 +65,10 @@ function handle(input, ctx)
   if status == 400 and type(body) == "table" and type(body.message) == "string" then
     if body.error == "TermsRequired" then return failure("TermsRequired", body.message) end
     if body.error == "TermsOutdated" then return failure("TermsOutdated", body.message) end
+  end
+  if status == 403 and type(body) == "table" and body.error == "GroupTermsRequired"
+    and type(body.message) == "string" then
+    return failure("GroupTermsRequired", body.message)
   end
   if status == 202 then
     local reserved = type(body) == "table" and billing.reserved(body, ctx) or nil

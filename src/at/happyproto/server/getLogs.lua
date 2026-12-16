@@ -85,7 +85,7 @@ function handle(input, ctx)
     params[#params + 1] = "limit=" .. string.format("%d", limit)
   end
 
-  local found, missing = owned_tenant(ctx, id)
+  local found, missing = owned_tenant(ctx, id, "member")
   if not found then return missing end
 
   local path = "/v1/tenants/" .. id .. "/logs"

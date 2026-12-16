@@ -19,6 +19,9 @@ const STAFF_OWN_ID = "33333333-3333-4333-8333-333333333333";
 const SOMEONE_ELSES_ID = "44444444-4444-4444-8444-444444444444";
 const DELETED_ID = "77777777-7777-4777-8777-777777777777";
 const CREATE_OP_ID = "55555555-5555-4555-8555-555555555555";
+const GROUP_PROJECT_ID = "66666666-6666-4666-8666-666666666666";
+const GROUP = "did:plc:acmegroup";
+const ALL_ROLES = ["admin", "billing", "deployer", "member"];
 
 /** A tenant row with every column the provisioner's Tenant serialises. */
 function tenant(id: string, slug: string, owner: string, extra: Record<string, unknown> = {}) {
@@ -241,6 +244,8 @@ describe("server.listInstances", () => {
         url: "https://alpha.happyview.app",
         plan: "small",
         role: "owner",
+        roles: ALL_ROLES,
+        ownerDid: s.accounts.customer.did,
         version: "3.0.0-alpha.3",
         state: "running",
         createdAt: "2026-10-01T12:00:00Z",
@@ -251,6 +256,8 @@ describe("server.listInstances", () => {
         url: "https://beta.happyview.app",
         plan: "small",
         role: "owner",
+        roles: ALL_ROLES,
+        ownerDid: s.accounts.customer.did,
         version: "3.0.0-alpha.3",
         state: "provisioning",
         createdAt: "2026-10-01T12:00:00Z",
@@ -261,11 +268,33 @@ describe("server.listInstances", () => {
     for (const field of [...INTERNAL, "owner_did"]) expect(seen.has(field)).toBe(false);
   });
 
-  test("always asks for the caller's own, by owner_did", async () => {
+  test("always asks for the caller's own, with mine", async () => {
     await ok(server("listInstances"), "customer");
     const [request] = await provisioner.requests();
     expect(request.path).toBe("/v1/tenants");
-    expect(request.query).toEqual({ owner_did: s.accounts.customer.did });
+    expect(request.query).toEqual({ mine: "true" });
+  });
+
+  test("lists a group's project for a member who can only read it", async () => {
+    await provisioner.state({
+      tenants: [tenant(GROUP_PROJECT_ID, "acme-app", GROUP)],
+      groups: { [GROUP]: { [s.accounts.customer.did]: ["member"] } },
+      operations: [],
+    });
+    const out = await ok(server("listInstances"), "customer");
+    expect(out.instances).toEqual([
+      expect.objectContaining({ id: GROUP_PROJECT_ID, role: "member", roles: ["member"], ownerDid: GROUP }),
+    ]);
+    await fails(server("startInstance"), "customer", "InsufficientRole", {
+      input: { id: GROUP_PROJECT_ID, idempotencyKey: crypto.randomUUID() },
+    });
+  });
+
+  test("drops a row without the caller's standing, whatever the provisioner sent", async () => {
+    await provisioner.script("GET", "/v1/tenants", 200, {
+      tenants: [{ ...tenant(SOMEONE_ELSES_ID, "gamma", "did:plc:someoneelseentirely"), role: "staff", grant: { roles: [], staff: true } }],
+    });
+    expect(await ok(server("listInstances"), "customer")).toEqual({ instances: [] });
   });
 
   test("no instances is an empty array, not an object", async () => {
@@ -284,6 +313,8 @@ describe("server.getInstance", () => {
         url: "https://beta.happyview.app",
         plan: "small",
         role: "owner",
+        roles: ALL_ROLES,
+        ownerDid: s.accounts.customer.did,
         version: "3.0.0-alpha.3",
         state: "provisioning",
         createdAt: "2026-10-01T12:00:00Z",
@@ -341,7 +372,7 @@ describe("staff using the customer endpoints see only their own", () => {
     const out = await ok(server("listInstances"), "staff");
     expect(out.instances.map((i: { id: string }) => i.id)).toEqual([STAFF_OWN_ID]);
     const [request] = await provisioner.requests();
-    expect(request.query).toEqual({ owner_did: s.accounts.staff.did });
+    expect(request.query).toEqual({ mine: "true" });
   });
 
   test("getInstance refuses another owner's instance even though the provisioner returned it", async () => {

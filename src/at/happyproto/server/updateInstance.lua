@@ -34,7 +34,11 @@ function handle(input, ctx)
   end
 
   -- Safe in the path: is_uuid admits only hex digits and hyphens.
-  local found, missing = owned_tenant(ctx, id)
+  -- A plan change is a billing change; a version alone is a deploy.
+  local found, missing = owned_tenant(ctx, id, plan ~= nil and "billing" or "deployer")
+  if found and plan ~= nil and version ~= nil then
+    found, missing = owned_tenant(ctx, id, "deployer")
+  end
   if not found then return missing end
 
   local status, body = provisioner(ctx, "PATCH", "/v1/tenants/" .. id, {

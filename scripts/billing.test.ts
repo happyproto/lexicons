@@ -434,7 +434,7 @@ describe("the instance shape", () => {
     id = "${ID}", slug = "app", owner_did = "did:plc:alice", plan_id = "pro",
     happyview_version = "v", public_url = "https://app.hpy.at", created_at = "2026-11-25T00:00:00Z",
     desired_state = "stopped", observed_state = "stopped"${extra}
-  } }`;
+  }, role = "owner" }`;
 
   it("reports the plan a trial runs at, why it was stopped, and a wait for room", () => {
     const { out } = run("server/getInstance", `{ id = "${ID}" }`, {
@@ -495,7 +495,7 @@ describe("billing refusals on instance changes", () => {
     const { out } = run("server/startInstance", `{ id = "${ID}", idempotencyKey = "${KEY}" }`, {
       [`/v1/tenants/${ID}`]: {
         status: 200,
-        body: `{ tenant = { id = "${ID}", owner_did = "did:plc:alice" } }`,
+        body: `{ tenant = { id = "${ID}", owner_did = "did:plc:alice" }, role = "owner" }`,
       },
       [`/v1/tenants/${ID}/start`]: { status: 402, body: refusal("TrialCapReached") },
     });
@@ -509,7 +509,7 @@ describe("billing refusals on instance changes", () => {
     expect(create.out.error).toBe("PlanNeedsCard");
     const update = run("server/updateInstance", `{ id = "${ID}", plan = "pro", idempotencyKey = "${KEY}" }`, {
       [`patch /v1/tenants/${ID}`]: { status: 409, body: refusal("PlanNeedsCard") },
-      [`get /v1/tenants/${ID}`]: { status: 200, body: `{ tenant = { id = "${ID}", owner_did = "did:plc:alice" } }` },
+      [`get /v1/tenants/${ID}`]: { status: 200, body: `{ tenant = { id = "${ID}", owner_did = "did:plc:alice" }, role = "owner" }` },
     });
     expect(update.out.error).toBe("PlanNeedsCard");
   });
@@ -518,7 +518,7 @@ describe("billing refusals on instance changes", () => {
     const { out } = run("server/startInstance", `{ id = "${ID}", idempotencyKey = "${KEY}" }`, {
       [`/v1/tenants/${ID}`]: {
         status: 200,
-        body: `{ tenant = { id = "${ID}", owner_did = "did:plc:alice" } }`,
+        body: `{ tenant = { id = "${ID}", owner_did = "did:plc:alice" }, role = "owner" }`,
       },
       [`/v1/tenants/${ID}/start`]: { status: 409, body: refusal("TrialPoolFull") },
     });
@@ -532,7 +532,7 @@ describe("billing refusals on instance changes", () => {
     ] as const) {
       const { out } = run("server/updateInstance", `{ id = "${ID}", plan = "pro", idempotencyKey = "${KEY}" }`, {
         [`patch /v1/tenants/${ID}`]: { status, body: refusal(code) },
-        [`get /v1/tenants/${ID}`]: { status: 200, body: `{ tenant = { id = "${ID}", owner_did = "did:plc:alice" } }` },
+        [`get /v1/tenants/${ID}`]: { status: 200, body: `{ tenant = { id = "${ID}", owner_did = "did:plc:alice" }, role = "owner" }` },
       });
       expect(out.error).toBe(code);
     }
@@ -544,7 +544,7 @@ describe("billing refusals on instance changes", () => {
         status: 402,
         body: `{ error = "PaymentRequired", message = "x", details = { checkout = false, project = "${ID}", status = "past_due" } }`,
       },
-      [`get /v1/tenants/${ID}`]: { status: 200, body: `{ tenant = { id = "${ID}", owner_did = "did:plc:alice" } }` },
+      [`get /v1/tenants/${ID}`]: { status: 200, body: `{ tenant = { id = "${ID}", owner_did = "did:plc:alice" }, role = "owner" }` },
     });
     expect(out.error).toBe("PaymentRequired");
     expect(out.message).toBe("Fix this project's payment before changing its plan.");

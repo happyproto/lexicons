@@ -1,7 +1,7 @@
 -- at.happyproto.server.getInstance
 --
--- One of the caller's own instances, or one whose team they're on. Customers
--- and project members.
+-- One of the caller's projects: their own, one in a group they're in, or one
+-- whose team they're on. Customers and project members.
 --
 -- The provisioner answers staff with ANY tenant, so members.tenant checks
 -- ownership and membership here: anyone else's instance is NotFound, so "not
@@ -25,6 +25,5 @@ function handle(input, ctx)
   local found, role = members.tenant(ctx, id, access)
   if not found then return role end
   local instance = public_instance(found.tenant, found.current_operation)
-  instance.role = role
-  return { instance = instance }
+  return { instance = members.standing(instance, found.tenant, found.grant, role) }
 end

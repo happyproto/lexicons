@@ -220,6 +220,8 @@ const GATE_FOR_DIR: Record<string, Gate> = {
   server: "gate_customer",
   // The caller's own subscription.
   billing: "gate_customer",
+  // The groups the caller's projects belong to.
+  group: "gate_customer",
   // Called by the provisioner with a service-auth token, never by a person.
   internal: "gate_provisioner",
 };
@@ -399,6 +401,16 @@ export function billingCodes(prelude: string): string[] {
 }
 
 /**
+ * The codes groups.failure passes through on top of provisioner_failure's,
+ * read from the prelude's groups.ERRORS table.
+ */
+export function groupCodes(prelude: string): string[] {
+  const table = prelude.match(/\bgroups\.ERRORS\s*=\s*\{([\s\S]*?)\}/);
+  if (!table) throw new Error("prelude: no groups.ERRORS table in the groups block");
+  return [...table[1].matchAll(/\b([A-Z][A-Za-z]+)\s*=\s*"/g)].map((m) => m[1]);
+}
+
+/**
  * The codes scaler_failure passes through on top of provisioner_failure's,
  * read from the prelude's SCALER_ERRORS table.
  */
@@ -436,7 +448,7 @@ export function metricsCodes(prelude: string, table = "METRICS_ERRORS"): string[
  * `scaler` what scaler_failure adds, and `keys` what key_failure adds.
  * `metrics` is what metrics_failure adds, and `scriptMetrics` what
  * script_metrics_failure adds on top of that. `billing` is what
- * billing.failure adds.
+ * billing.failure adds, and `groups` what groups.failure adds.
  */
 export function errorsReturned(
   text: string,
@@ -448,6 +460,7 @@ export function errorsReturned(
   scriptMetrics: string[] = [],
   contact: string[] = [],
   billing: string[] = [],
+  groups: string[] = [],
 ): Set<string> {
   const code = stripLua(text, true);
   const bare = stripLua(text);
@@ -489,6 +502,14 @@ export function errorsReturned(
     for (const name of [...passthrough, ...billing]) names.add(name);
     names.add("Upstream");
   }
+  // groups.visible answers groups.failure's refusals, and NotFound.
+  const groupsFailure = /(^|[^\w])groups\.(failure|visible)\s*\(/.test(bare);
+  if (groupsFailure) {
+    for (const name of [...passthrough, ...groups]) names.add(name);
+    names.add("Upstream");
+  }
+  if (/(^|[^\w])groups\.visible\s*\(/.test(bare)) names.add("NotFound");
+  if (/(^|[^\w])groups\.terms\s*\(/.test(bare)) names.add("InvalidRequest");
   if (/(^|[^\w.])scaler_failure\s*\(/.test(bare)) {
     for (const name of scaler) names.add(name);
   }
@@ -504,8 +525,12 @@ export function errorsReturned(
   if (/(^|[^\w.])script_metrics_failure\s*\(/.test(bare)) {
     for (const name of scriptMetrics) names.add(name);
   }
-  // owned_tenant also refuses another owner's tenant itself.
-  if (/(^|[^\w.])owned_tenant\s*\(/.test(bare)) names.add("NotFound");
+  // owned_tenant also refuses a project the caller has no standing on, or
+  // too little.
+  if (/(^|[^\w.])owned_tenant\s*\(/.test(bare)) {
+    names.add("NotFound");
+    names.add("InsufficientRole");
+  }
   return names;
 }
 
@@ -521,11 +546,12 @@ export function undeclaredErrorOffences(
   scriptMetrics: string[] = [],
   contact: string[] = [],
   billing: string[] = [],
+  groups: string[] = [],
 ): string[] {
   const declared = new Set<string>(
     (lexicon?.defs?.main?.errors ?? []).map((e: { name: string }) => e.name),
   );
-  return [...errorsReturned(text, passthrough, domain, scaler, keys, metrics, scriptMetrics, contact, billing)]
+  return [...errorsReturned(text, passthrough, domain, scaler, keys, metrics, scriptMetrics, contact, billing, groups)]
     .filter((name) => !declared.has(name))
     .sort()
     .map((name) => `can return ${name}, which the lexicon does not declare`);
@@ -719,11 +745,14 @@ describe("each rule flags a bad fixture", () => {
     expect(undeclaredErrorOffences(lexicon, '-- failure("NotFound", e)\n', [])).toEqual([]);
   });
 
-  test("owned_tenant can return NotFound and whatever provisioner_failure can", () => {
+  test("owned_tenant can return NotFound, InsufficientRole and whatever provisioner_failure can", () => {
     const lexicon = { defs: { main: { errors: [{ name: "Upstream" }, { name: "SlugTaken" }] } } };
     expect(
       undeclaredErrorOffences(lexicon, "local found, refused = owned_tenant(ctx, id)\n", ["SlugTaken"]),
-    ).toEqual(["can return NotFound, which the lexicon does not declare"]);
+    ).toEqual([
+      "can return InsufficientRole, which the lexicon does not declare",
+      "can return NotFound, which the lexicon does not declare",
+    ]);
   });
 
   test("the remap targets are read from the prelude", () => {
@@ -942,12 +971,13 @@ describe("every script is deployable", () => {
     const scriptMetrics = metricsCodes(prelude, "SCRIPT_METRICS_ERRORS");
     const contact = contactCodes(prelude);
     const billing = billingCodes(prelude);
+    const groups = groupCodes(prelude);
     const offenders: string[] = [];
     for (const script of await sources()) {
       const lexicon = await lexiconFor(script);
       if (!lexicon) continue;
       const text = await readFile(script, "utf8");
-      for (const o of undeclaredErrorOffences(lexicon, text, passthrough, domain, scaler, keys, metrics, scriptMetrics, contact, billing)) {
+      for (const o of undeclaredErrorOffences(lexicon, text, passthrough, domain, scaler, keys, metrics, scriptMetrics, contact, billing, groups)) {
         offenders.push(`${script}: ${o}`);
       }
     }

@@ -358,7 +358,6 @@ end
 -- @endblock
 
 -- @block provisioner
-local http = require("happyview.http")
 local log = require("internal.logging")
 
 --- status, decoded body -- or nil and a message when no reply came back.
@@ -382,7 +381,8 @@ local function provisioner(ctx, method, path, body, idempotency_key, extra_heade
   if not ctx.caller_did or ctx.caller_did == "" then
     return nil, "no caller to act as"
   end
-  local send = http[string.lower(tostring(method))]
+  -- Required here, not at file scope: the chunk is near Lua's 200 locals.
+  local send = require("happyview.http")[string.lower(tostring(method))]
   if not send then
     return nil, "unsupported method " .. tostring(method)
   end
@@ -437,6 +437,13 @@ local PASSTHROUGH = {
   AccountSuspended = true,
   -- A plan owners may not pick for themselves (SELF_SERVE_PLANS).
   PlanNotOffered = true,
+  -- The project belongs to a group (HAP-699): the caller's role there is
+  -- short of the action's, the group's roles couldn't be confirmed lately or
+  -- now, or the group is disconnected and its projects read-only.
+  InsufficientRole = true,
+  GroupStale = true,
+  GroupUnreachable = true,
+  GroupDisconnected = true,
 }
 
 -- Provisioner codes that mean something to a caller under another name:
@@ -496,28 +503,38 @@ local function provisioner_failure(status, decoded)
   return failure("Upstream", "The provisioner could not complete the request.")
 end
 
---- The caller's own live tenant, as GET /v1/tenants/:id answers it --
---- `{tenant, current_operation}` -- or nil and a failure table. `id` must
---- already be a UUID: it goes into the path. With `include_deleted`, the
---- caller's own deleted tenant comes back too, for deleteInstance's retries;
---- another owner's never does.
+--- A live project the caller holds `need` on (`member` for any standing,
+--- `deployer`, `billing` or `admin`), as GET /v1/tenants/:id answers it --
+--- `{tenant, current_operation, grant, role}` -- and the caller's `role`
+--- there, `owner` or `member`; or nil and a failure table. `id` must
+--- already be a UUID: it goes into the path. With `include_deleted`, a
+--- deleted one comes back too, for deleteInstance's retries.
 ---
---- The provisioner hands staff ANY tenant, so ownership is checked here, not
---- trusted to it: a staff member who is also a customer must reach only their
---- own instances through the customer endpoints. Another owner's tenant and a
---- deleted one are both NotFound, in the provisioner's own words, so neither
---- can be told apart from an id that does not exist.
-local function owned_tenant(ctx, id, include_deleted)
+--- Only the caller's own standing counts, never staff's: the provisioner
+--- passes staff everywhere, and a staff member must reach only their own
+--- projects through the customer endpoints. A project they have no standing
+--- on, a deleted one and one that does not exist are the same NotFound, in
+--- the provisioner's own words. One they can see but lack the role for is
+--- InsufficientRole, naming it.
+local function owned_tenant(ctx, id, need, include_deleted)
   local status, body = provisioner(ctx, "GET", "/v1/tenants/" .. id)
   if status ~= 200 or type(body) ~= "table" or type(body.tenant) ~= "table" then
     return nil, provisioner_failure(status, body)
   end
   -- deleted_at is a timestamp string, or JSON null for a live instance.
   local deleted = type(body.tenant.deleted_at) == "string"
-  if body.tenant.owner_did ~= ctx.caller_did or (deleted and not include_deleted) then
+  local role = body.role
+  if (role ~= "owner" and role ~= "member") or (deleted and not include_deleted) then
     return nil, failure("NotFound", "instance not found")
   end
-  return body
+  if need == "member" or role == "owner" then return body, role end
+  local roles = type(body.grant) == "table" and type(body.grant.roles) == "table" and body.grant.roles or {}
+  for _, held in ipairs(roles) do
+    if held == need then return body, role end
+  end
+  -- Its team alone may only read it, as the provisioner says.
+  if #roles == 0 then return nil, failure("NotFound", "instance not found") end
+  return nil, failure("InsufficientRole", "This needs the " .. need .. " role in the project's group.")
 end
 
 --- A management ticket for the instance `id` (HAP-472), or nil and a failure
@@ -601,22 +618,33 @@ function members.gate_invited(ctx)
 end
 
 --- A live instance whose team the caller is on, or, with `full` access, one
---- they own, as GET /v1/tenants/:id answers it, or nil and a failure table:
+--- they own or whose group they're in, as GET /v1/tenants/:id answers it, or nil and a failure table:
 --- `owned_tenant` for the reads a member may make. The second value is the
 --- caller's role, `owner` or `member`. Staff are answered for any instance,
 --- so the role is checked here: anything else is NotFound, like an instance
 --- that doesn't exist.
 function members.tenant(ctx, id, access)
-  local status, body = provisioner(ctx, "GET", "/v1/tenants/" .. id)
-  if status ~= 200 or type(body) ~= "table" or type(body.tenant) ~= "table" then
-    return nil, provisioner_failure(status, body)
-  end
-  local deleted = type(body.tenant.deleted_at) == "string"
-  local own = access == members.ACCESS.full and body.tenant.owner_did == ctx.caller_did
-  if deleted or not (own or body.role == "member") then
+  local body, role = owned_tenant(ctx, id, "member")
+  if not body then return nil, role end
+  if access == members.ACCESS.full then return body, role end
+  -- Without a customer's access, only the projects whose team they're on.
+  local roles = type(body.grant) == "table" and body.grant.roles
+  if role ~= "member" or (type(roles) == "table" and #roles > 0) then
     return nil, failure("NotFound", "instance not found")
   end
-  return body, own and "owner" or "member"
+  return body, role
+end
+
+--- `instance` with the caller's standing on its project: `role` (`owner` or
+--- `member`), the caller's roles in its group, and, for a group member, the
+--- group or person that owns it.
+function members.standing(instance, tenant, grant, role)
+  local roles = type(grant) == "table" and type(grant.roles) == "table" and grant.roles or {}
+  instance.role = role
+  instance.roles = json.to_array(roles)
+  -- Its team alone doesn't learn who owns it.
+  instance.ownerDid = #roles > 0 and tenant.owner_did or nil
+  return instance
 end
 -- @endblock
 
@@ -902,6 +930,88 @@ function billing.reservations(list, ctx)
     end
   end
   return json.to_array(out)
+end
+-- @endblock
+
+-- @block groups
+-- Groups that own projects (HAP-650), through the provisioner's /v1/groups
+-- routes. The provisioner passes staff for any group, so a group's card is
+-- shown only to its members and to whoever started connecting it.
+--
+-- One table, as `billing` is, to stay under Lua's 200 locals.
+local groups = {}
+
+-- Codes the group routes say to a caller, each with our own fixed message.
+-- Anything else goes to provisioner_failure.
+groups.ERRORS = {
+  GroupNotFound = "That isn't a group, or its host doesn't say where it lives.",
+  GroupsUnavailable = "Groups are unavailable right now. Try again later.",
+  InvalidGroup = "That isn't a group's DID.",
+  InvalidHandle = "That handle can't be used for a group.",
+  InvalidName = "A group's name is 1 to 64 characters.",
+  HandleTaken = "That handle is taken.",
+  TooManyGroups = "You've made as many groups as you can.",
+  ConfirmationMismatch = "Type the group's handle to confirm.",
+  TermsRequired = "Accept the terms to continue.",
+  TermsOutdated = "The terms have changed. Accept the new ones to continue.",
+}
+
+--- A refusal mapped to a failure table: a groups.ERRORS code with our own
+--- message, else whatever provisioner_failure makes of it.
+function groups.failure(status, decoded)
+  if type(status) == "number" and status >= 400 and type(decoded) == "table"
+    and type(decoded.error) == "string" and groups.ERRORS[decoded.error] then
+    return failure(decoded.error, groups.ERRORS[decoded.error])
+  end
+  return provisioner_failure(status, decoded)
+end
+
+--- The terms acceptance a grant or create carries, in the provisioner's
+--- shape, or nil and a failure table.
+function groups.terms(t)
+  if type(t) ~= "table" or type(t.termsVersion) ~= "string" or type(t.textVersion) ~= "string"
+    or type(t.text) ~= "string" then
+    return nil, failure("InvalidRequest", "terms needs termsVersion, textVersion and text.")
+  end
+  return { terms_version = t.termsVersion, text_version = t.textVersion, text = t.text }
+end
+
+--- How far connecting a group got, from a grant, a check or a create.
+function groups.connection(b)
+  return {
+    status = b.status,
+    serviceDid = type(b.service_did) == "string" and b.service_did or nil,
+    roles = type(b.roles) == "table" and json.to_array(b.roles) or nil,
+    fix = type(b.fix) == "string" and b.fix or nil,
+    warnings = type(b.warnings) == "table" and json.to_array(b.warnings) or nil,
+    missingRoles = type(b.missing_roles) == "table" and json.to_array(b.missing_roles) or nil,
+    joinPolicy = type(b.join_policy) == "string" and b.join_policy or nil,
+    did = type(b.did) == "string" and b.did or nil,
+    handle = type(b.handle) == "string" and b.handle or nil,
+  }
+end
+
+--- The group `did` as GET /v1/groups/:did answers it, when the caller is in
+--- it or started connecting it, or nil and a failure table. `did` must
+--- already be a DID: it goes into the path, percent-encoded.
+function groups.visible(ctx, did)
+  local status, body = provisioner(ctx, "GET", "/v1/groups/" .. url_encode(did))
+  if status ~= 200 or type(body) ~= "table" then
+    return nil, groups.failure(status, body)
+  end
+  if body.member ~= true and body.asked ~= true then
+    return nil, failure("NotFound", "group not found")
+  end
+  return body
+end
+
+--- Whether the caller is an admin of the group `body` (as groups.visible
+--- answers it).
+function groups.admin(body)
+  for _, role in ipairs(type(body.roles) == "table" and body.roles or {}) do
+    if role == "admin" then return true end
+  end
+  return false
 end
 -- @endblock
 
