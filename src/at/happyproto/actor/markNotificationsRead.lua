@@ -1,8 +1,9 @@
 -- at.happyproto.actor.markNotificationsRead
 --
 -- Mark the caller's notifications read, in their preferences space: `ids`
--- one by one, or `all` of them. `all` reads everything the space held as
--- of this call, so a notification that arrives later is still unread.
+-- one by one, or `all` of them. `all` reads everything copied into the space
+-- as of this call, so a notification copied later is still unread, however
+-- old it is.
 --
 -- Without a space yet, there is nowhere to keep the read state: what is
 -- marked is marked copied at the provisioner, and is not shown again.
@@ -48,22 +49,18 @@ function handle(input, ctx)
     return failure("Forbidden", "Only customers and staff have notifications.")
   end
 
-  local status, account = provisioner(ctx, "GET", "/v1/account")
-  if status ~= 200 or type(account) ~= "table" then
-    return provisioner_failure(status, account)
+  local status, pending = provisioner(ctx, "GET", "/v1/account/notifications/pending")
+  if status ~= 200 or type(pending) ~= "table" then
+    return provisioner_failure(status, pending)
   end
-  local uri, why = preferences.space(ctx, false, account)
+  local uri, why = preferences.space(ctx, false, pending)
   if why then return failure("Upstream", "Your notifications could not be saved.") end
 
   if not uri then
-    local pending_status, body = provisioner(ctx, "GET", "/v1/account/notifications/pending")
-    if pending_status ~= 200 or type(body) ~= "table" then
-      return provisioner_failure(pending_status, body)
-    end
     local marking, left = {}, 0
     local wanted = {}
     for _, id in ipairs(ids or {}) do wanted[id] = true end
-    for _, n in ipairs(body.notifications or {}) do
+    for _, n in ipairs(pending.notifications or {}) do
       if type(n) == "table" and type(n.id) == "string" then
         if all or wanted[n.id] then marking[#marking + 1] = n.id else left = left + 1 end
       end
@@ -83,7 +80,11 @@ function handle(input, ctx)
   local seen_at = state and state.seenAt or nil
 
   if all then
-    local newest = stored[1] and stored[1].record.createdAt or nil
+    local newest = nil
+    for _, s in ipairs(stored) do
+      local copied = preferences.copied_at(s.record)
+      if newest == nil or copied > newest then newest = copied end
+    end
     if newest and (seen_at == nil or newest > seen_at) then
       if not preferences.write(uri, preferences.NOTIFICATION_STATE, { seenAt = newest }) then
         return failure("Upstream", "Your notifications could not be saved.")
@@ -95,8 +96,8 @@ function handle(input, ctx)
 
   local wanted = {}
   for _, id in ipairs(ids) do wanted[id] = true end
-  local now = require("internal.time")
-  local read_at = now.to_iso8601(now.now())
+  local clock = require("internal.time")
+  local read_at = clock.to_iso8601(clock.now())
   local space = spaces.get(uri)
   for _, s in ipairs(stored) do
     if wanted[s.id] and not preferences.notification_view(s.id, s.record, seen_at).read then

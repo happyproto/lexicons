@@ -927,6 +927,7 @@ async function route(req: Request, url: URL, actor: string, body: Json): Promise
     if (parts[3] === "pending" && req.method === "GET") {
       return reply(200, {
         notifications: (state.notifications[actor] ?? []).filter((n: Json) => !delivered.includes(n.id)),
+        preferences_space: state.preferencesSpaces[actor] ?? null,
       });
     }
     if (parts[3] === "delivered" && req.method === "POST") {

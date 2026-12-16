@@ -65,7 +65,7 @@ __reply = function(method, url, opts)
     for _, n in ipairs(__pending) do
       if not __delivered[n.id] then out[#out + 1] = n end
     end
-    return respond(200, { notifications = out })
+    return respond(200, { notifications = out, preferences_space = __space })
   elseif method == "post" and path == "/v1/account/notifications/delivered" then
     for id in opts.body:gmatch('"([%w%-]+)"') do
       if id ~= "ids" then __delivered[id] = true end
@@ -159,6 +159,9 @@ const pending = (id: string, at: string, extra = "") =>
   `__pending[#__pending + 1] = { id = "${id}", kind = "trial_capped", title = "${id} is stopped", created_at = "${at}", project = { slug = "${id}", id = "t-${id}" }, link = "/projects/${id}/billing"${extra ? ", " + extra : ""} }`;
 const stored = (id: string, at: string, extra = "") =>
   `__store["${NOTIFICATION}"] = __store["${NOTIFICATION}"] or {}; __store["${NOTIFICATION}"]["${id}"] = { author = "did:plc:alice", record = { kind = "trial_capped", title = "${id}", createdAt = "${at}"${extra ? ", " + extra : ""} } }`;
+/** The clock reads `iso` now; anything else it formats is long past. */
+const clock = (iso: string) =>
+  `package.loaded["internal.time"] = { now = function() return 0 end, to_iso8601 = function(ms) if ms == 0 then return "${iso}" end return "2000-01-01T00:00:00.000Z" end }`;
 const seen = (at: string) => `__store["${STATE}"] = { self = { author = "did:plc:alice", record = { seenAt = "${at}" } } }`;
 
 describe("listNotifications", () => {
@@ -196,7 +199,7 @@ describe("listNotifications", () => {
     expect(out.unreadCount).toBe(0);
   });
 
-  it("reads seenAt: what came at or before it is read", () => {
+  it("reads seenAt: what was copied at or before it is read", () => {
     const { out } = run(
       "listNotifications",
       "{}",
@@ -205,6 +208,25 @@ describe("listNotifications", () => {
     expect(out.notifications.map((n: any) => [n.id, n.read])).toEqual([
       ["b", false],
       ["a", true],
+    ]);
+    expect(out.unreadCount).toBe(1);
+  });
+
+  it("stamps copiedAt, so one copied after seenAt is unread however old it is", () => {
+    const { out, store } = run(
+      "listNotifications",
+      "{}",
+      [
+        clock("2026-12-16T13:00:00.000Z"),
+        stored("a", "2026-12-16T10:00:00.000Z", `copiedAt = "2026-12-16T12:00:00.000Z"`),
+        seen("2026-12-16T12:00:00.000Z"),
+        pending("o-late", "2026-12-16T09:00:00.000Z"),
+      ].join("\n"),
+    );
+    expect(store[NOTIFICATION]["o-late"].record.copiedAt).toBe("2026-12-16T13:00:00.000Z");
+    expect(out.notifications.map((n: any) => [n.id, n.read])).toEqual([
+      ["a", true],
+      ["o-late", false],
     ]);
     expect(out.unreadCount).toBe(1);
   });
@@ -293,14 +315,42 @@ describe("markNotificationsRead", () => {
     expect(store[NOTIFICATION]["b"].record.readAt).toBeUndefined();
   });
 
-  it("all sets seenAt to the newest held", () => {
+  it("all sets seenAt to the newest copy held", () => {
     const { out, store } = run(
       "markNotificationsRead",
       `{ all = true, idempotencyKey = "${KEY}" }`,
-      [stored("a", "2026-12-16T10:00:00.000Z"), stored("b", "2026-12-16T11:00:00.000Z")].join("\n"),
+      [
+        stored("a", "2026-12-16T10:00:00.000Z", `copiedAt = "2026-12-16T12:00:00.000Z"`),
+        stored("b", "2026-12-16T11:00:00.000Z", `copiedAt = "2026-12-16T11:00:00.000Z"`),
+      ].join("\n"),
     );
     expect(out).toEqual({ unreadCount: 0 });
-    expect(store[STATE].self.record.seenAt).toBe("2026-12-16T11:00:00.000Z");
+    expect(store[STATE].self.record.seenAt).toBe("2026-12-16T12:00:00.000Z");
+  });
+
+  it("all leaves a notification another tab copies afterwards unread", () => {
+    const marked = run(
+      "markNotificationsRead",
+      `{ all = true, idempotencyKey = "${KEY}" }`,
+      stored("a", "2026-12-16T10:00:00.000Z", `copiedAt = "2026-12-16T12:00:00.000Z"`),
+    );
+    const seenAt = marked.store[STATE].self.record.seenAt;
+    expect(seenAt).toBe("2026-12-16T12:00:00.000Z");
+    const { out } = run(
+      "listNotifications",
+      "{}",
+      [
+        clock("2026-12-16T12:00:01.000Z"),
+        stored("a", "2026-12-16T10:00:00.000Z", `copiedAt = "2026-12-16T12:00:00.000Z"`),
+        seen(seenAt),
+        pending("o-new", "2026-12-16T11:00:00.000Z"),
+      ].join("\n"),
+    );
+    expect(out.notifications.map((n: any) => [n.id, n.read])).toEqual([
+      ["o-new", false],
+      ["a", true],
+    ]);
+    expect(out.unreadCount).toBe(1);
   });
 
   it("without a space, marks them copied at the provisioner", () => {

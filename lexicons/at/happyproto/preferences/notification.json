@@ -54,6 +54,11 @@
             "type": "string",
             "format": "datetime"
           },
+          "copiedAt": {
+            "type": "string",
+            "format": "datetime",
+            "description": "When HappyProto copied it into the space. The read state's seenAt is compared with this."
+          },
           "readAt": {
             "type": "string",
             "format": "datetime",

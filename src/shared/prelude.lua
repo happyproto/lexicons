@@ -1208,9 +1208,9 @@ function preferences.path(s)
   return s
 end
 
---- A notification as the provisioner answers it, as a record: nil when it is
---- malformed.
-function preferences.notification_record(n)
+--- A notification as the provisioner answers it, as a record copied at
+--- `copied_at`: nil when it is malformed.
+function preferences.notification_record(n, copied_at)
   if type(n) ~= "table" or type(n.id) ~= "string" or not n.id:match("^[%w%-]+$") or #n.id > 128
     or type(n.kind) ~= "string" or type(n.title) ~= "string" or n.title == ""
     or type(n.created_at) ~= "string" then
@@ -1221,6 +1221,7 @@ function preferences.notification_record(n)
     kind = n.kind,
     title = n.title,
     createdAt = n.created_at,
+    copiedAt = copied_at,
   }
   if type(n.body) == "string" and n.body ~= "" then record.body = n.body end
   if type(n.project) == "table" and type(n.project.slug) == "string" then
@@ -1232,15 +1233,22 @@ function preferences.notification_record(n)
   return record
 end
 
+--- When a stored notification reached the space: its copiedAt, or its
+--- createdAt for one without.
+function preferences.copied_at(r)
+  return type(r.copiedAt) == "string" and r.copiedAt or r.createdAt
+end
+
 --- A stored notification as the dashboard reads it. `seen_at` is the read
---- state's seenAt, or nil.
+--- state's seenAt, or nil: everything copied by then is read.
 function preferences.notification_view(id, r, seen_at)
   local out = {
     id = id,
     kind = type(r.kind) == "string" and r.kind or "unknown",
     title = r.title,
     createdAt = r.createdAt,
-    read = type(r.readAt) == "string" or (type(seen_at) == "string" and r.createdAt <= seen_at),
+    read = type(r.readAt) == "string"
+      or (type(seen_at) == "string" and preferences.copied_at(r) <= seen_at),
   }
   if type(r.body) == "string" then out.body = r.body end
   if type(r.project) == "table" and type(r.project.slug) == "string" then
@@ -1283,16 +1291,14 @@ function preferences.stored_notifications(ctx, uri)
   return out
 end
 
---- Copy the caller's new notifications from the provisioner into the space,
---- mark them copied there, and drop what is past KEEP or KEEP_DAYS. Answers
---- the stored list as stored_notifications does, or nil and a failure table.
---- One already in the space is never written again, so a copy whose mark
---- was lost can't undo its readAt.
-function preferences.sync_notifications(ctx, uri)
-  local status, body = provisioner(ctx, "GET", "/v1/account/notifications/pending")
-  if status ~= 200 or type(body) ~= "table" then
-    return nil, provisioner_failure(status, body)
-  end
+--- Copy `pending` (what /v1/account/notifications/pending answered) into the
+--- space, mark it copied there, and drop what is past KEEP or KEEP_DAYS.
+--- Answers the stored list as stored_notifications does, or nil and a
+--- failure table. One already in the space is never written again, so a
+--- copy whose mark was lost can't undo its readAt.
+function preferences.sync_notifications(ctx, uri, pending)
+  local clock = require("internal.time")
+  local copied_at = clock.to_iso8601(clock.now())
   local stored = preferences.stored_notifications(ctx, uri)
   if not stored then return nil, failure("Upstream", "Your notifications could not be read.") end
   local have = {}
@@ -1300,8 +1306,8 @@ function preferences.sync_notifications(ctx, uri)
 
   local copied, added = {}, false
   local space = spaces.get(uri)
-  for _, n in ipairs(body.notifications or {}) do
-    local record = preferences.notification_record(n)
+  for _, n in ipairs(pending.notifications or {}) do
+    local record = preferences.notification_record(n, copied_at)
     if record and have[n.id] then
       copied[#copied + 1] = n.id
     elseif record then
@@ -1328,7 +1334,6 @@ function preferences.sync_notifications(ctx, uri)
     if not stored then return nil, failure("Upstream", "Your notifications could not be read.") end
   end
 
-  local clock = require("internal.time")
   local oldest = clock.to_iso8601(clock.now() - preferences.KEEP_DAYS * 86400000)
   local kept = {}
   for i, n in ipairs(stored) do
