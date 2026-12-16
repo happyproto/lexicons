@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "procedure",
-      "description": "Move a project to another group, as an admin of both. Between groups with the same payer, or for a project nothing bills, it moves at once. Otherwise it waits until a billing member of the new group subscribes it (billing.subscribeMove), within 14 days; asked again, the new request replaces the old. Customers only.",
+      "description": "Move a project to another group, as an admin of both. It moves at once when nothing bills it or both groups have the same payer. A project with a live subscription doesn't move to a group another account pays for (ProjectBilled). Customers only.",
       "input": {
         "encoding": "application/json",
         "schema": {
@@ -41,11 +41,7 @@
           "properties": {
             "moved": {
               "type": "boolean",
-              "description": "Whether it moved now. When false, move says what it waits for."
-            },
-            "move": {
-              "type": "ref",
-              "ref": "#move"
+              "description": "Whether it moved."
             }
           }
         }
@@ -168,32 +164,18 @@
           "description": "The project changed while it was being moved. Try again."
         },
         {
-          "name": "PastDue",
-          "description": "The project's last payment failed: it can't move to another payer until it's paid."
+          "name": "ProjectBilled",
+          "description": "The project's subscription is paid for by another account, so it can't move to a group that account doesn't pay for."
+        },
+        {
+          "name": "BillingClosed",
+          "description": "The billing of the group's account was closed."
         },
         {
           "name": "Upstream",
           "description": "The provisioner is unreachable, not configured, or answered with an error it does not explain to callers."
         }
       ]
-    },
-    "move": {
-      "type": "object",
-      "required": [
-        "to"
-      ],
-      "properties": {
-        "to": {
-          "type": "string",
-          "format": "did",
-          "description": "The group it waits to move to."
-        },
-        "subscribeBy": {
-          "type": "string",
-          "format": "datetime",
-          "description": "When the move is called off if nobody has subscribed it there."
-        }
-      }
     }
   }
 }

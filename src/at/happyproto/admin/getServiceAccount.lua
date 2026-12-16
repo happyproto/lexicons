@@ -1,7 +1,7 @@
 -- at.happyproto.admin.getServiceAccount
 --
 -- HappyProto's own account (@happyproto.at), and whether minting tokens as
--- it works: untried since the provisioner started, ok, or failing, when it
+-- it works: untried (never minted on this database), ok, or failing, when it
 -- last worked, and since when it's been failing, with the latest error
 -- (ORG-13). Staff only.
 
