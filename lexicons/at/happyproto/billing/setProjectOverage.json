@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "procedure",
-      "description": "Turn overage on for one of the caller's projects with a spend cap, change the cap, or turn overage off. At the cap, or past the plan's allowance with overage off, the project's ingest stops and the project keeps serving. Turning overage on or raising the cap starts ingest again at once. The project's owner only.",
+      "description": "Turn overage on for one of the caller's projects with a spend cap, change the cap, or turn overage off. At the cap, or past the plan's allowance with overage off, the project's ingest stops and the project keeps serving. Turning overage on or raising the cap starts ingest again at once. The project's owner, or a billing member of its group.",
       "input": {
         "encoding": "application/json",
         "schema": {
@@ -109,6 +109,10 @@
           "description": "No such project, or it is not the caller's. The two are indistinguishable."
         },
         {
+          "name": "InsufficientRole",
+          "description": "The caller's role in the project's group is short of what this needs."
+        },
+        {
           "name": "CapRequired",
           "description": "Turning overage on needs capCents."
         },
@@ -159,6 +163,18 @@
         {
           "name": "PlanNotOffered",
           "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "GroupDisconnected",
+          "description": "Passed through from the provisioner: the project's group is disconnected, so the project is read-only."
+        },
+        {
+          "name": "GroupStale",
+          "description": "Passed through from the provisioner: the project's group's roles couldn't be confirmed recently. Try again shortly."
+        },
+        {
+          "name": "GroupUnreachable",
+          "description": "Passed through from the provisioner: the project's group's host didn't answer, so its roles couldn't be confirmed."
         },
         {
           "name": "Upstream",

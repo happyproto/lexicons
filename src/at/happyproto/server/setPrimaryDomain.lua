@@ -28,7 +28,7 @@ function handle(input, ctx)
     return failure("InvalidRequest", "hostname must be a hostname of at most 253 characters.")
   end
 
-  local found, missing = owned_tenant(ctx, id)
+  local found, missing = owned_tenant(ctx, id, "deployer")
   if not found then return missing end
 
   local status, body = provisioner(ctx, "PUT", "/v1/tenants/" .. id .. "/primary-domain",

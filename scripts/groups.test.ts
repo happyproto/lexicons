@@ -1,0 +1,426 @@
+/**
+ * Groups (HAP-705): the at.happyproto.group.* scripts, and the instance
+ * scripts that read the caller's standing from the provisioner instead of
+ * comparing owner_did. Generated from source as `bun run gen` does and run
+ * under Lua 5.4 against stub modules.
+ */
+import { describe, expect, test } from "bun:test";
+import { readFile } from "node:fs/promises";
+import { expand, parseDirective, parsePrelude, render } from "./gen";
+import { HARNESS } from "./harness";
+import { findLua } from "./lua";
+
+const lua = findLua();
+const skipLua = !lua && Boolean(process.env.ALLOW_SKIP_LUA);
+const it = skipLua ? test.skip : test;
+
+const prelude = parsePrelude(await readFile("src/shared/prelude.lua", "utf8"));
+async function generated(source: string): Promise<string> {
+  const text = await readFile(source, "utf8");
+  const blocks = expand(parseDirective(text, source), [...prelude.keys()]);
+  return render(source, blocks.map((name) => prelude.get(name)!), text);
+}
+const SCRIPTS: Record<string, string> = {};
+for (const name of [
+  "group/list",
+  "group/get",
+  "group/grant",
+  "group/confirmGrant",
+  "group/check",
+  "group/request",
+  "group/create",
+  "group/disconnect",
+  "server/listInstances",
+  "server/getInstance",
+  "server/startInstance",
+  "server/createInstance",
+  "server/moveInstance",
+  "billing/replaceCard",
+  "billing/createPortalSession",
+  "group/getBilling",
+  "admin/getServiceAccount",
+]) {
+  SCRIPTS[name] = await generated(`src/at/happyproto/${name}.lua`);
+}
+
+const HP = "did:plc:hp";
+const CUSTOMERS = `at://${HP}/space/at.happyproto.customers/main`;
+const ADMINS = `at://${HP}/space/at.happyproto.admin/main`;
+const KEY = "4f0c2e3a-1b2c-4d5e-8f90-123456789abc";
+const ID = "11111111-1111-4111-8111-111111111111";
+const GROUP = "did:plc:group";
+const TERMS = `{ termsVersion = "2026-12", textVersion = "1", text = "The terms." }`;
+const ENV = `{ HAPPYPROTO_DID = "${HP}", PROVISIONER_URL = "http://provisioner:8080/", PROVISIONER_TOKEN = "tok" }`;
+
+/**
+ * Run `script` as Alice with `input` (a Lua table literal). `replies` maps
+ * an optional method and a URL suffix to `{status, body}`, body a Lua table
+ * literal the stub JSON decoder hands back; anything unmatched is a 500.
+ */
+function run(
+  script: string,
+  input: string,
+  replies: Record<string, { status: number; body: string }> = {},
+): { out: any; calls: any[] } {
+  if (!lua) throw new Error("no lua on PATH, so the group scripts were never executed.");
+  const entries = Object.entries(replies);
+  const decoded = entries.map(([, r], i) => `__decoded['{"r":${i}}'] = ${r.body}`);
+  const routes = entries
+    .map(([route, r], i) => {
+      const [, method, suffix] = route.match(/^(?:(get|post|patch|delete) )?(.*)$/)!;
+      const when = method ? `method == "${method}" and ` : "";
+      return `if ${when}url:sub(-${suffix.length}) == "${suffix}" then return { status = ${r.status}, body = '{"r":${i}}', headers = {} } end`;
+    })
+    .join("\n  ");
+  const source = [
+    HARNESS,
+    SCRIPTS[script],
+    `__access = function(uri, did) return (uri == "${CUSTOMERS}" or uri == "${ADMINS}") and "read" or nil end`,
+    ...decoded,
+    `__reply = function(method, url, opts)\n  ${routes}\n  return { status = 500, body = "", headers = {} }\nend`,
+    `local out = handle(${input}, { caller_did = "did:plc:alice", env = ${ENV} })`,
+    `io.write(__encode({ out = out, calls = __calls }))`,
+  ].join("\n\n");
+  const result = Bun.spawnSync([lua, "-"], { stdin: new TextEncoder().encode(source) });
+  if (result.exitCode !== 0) {
+    throw new Error(`lua exited ${result.exitCode}:\n${new TextDecoder().decode(result.stderr)}`);
+  }
+  const parsed = JSON.parse(new TextDecoder().decode(result.stdout));
+  return { out: parsed.out, calls: Array.isArray(parsed.calls) ? parsed.calls : [] };
+}
+
+const sent = (calls: any[]) =>
+  calls.filter((c) => typeof c.url === "string").map((c) => `${c.fn} ${c.url.replace("http://provisioner:8080", "")}`);
+const bodyOf = (call: any) => JSON.parse(call?.opts?.body ?? "null");
+const posted = (calls: any[]) => calls.find((c) => c.fn === "post");
+
+const tenant = (owner: string, role: string, roles: string) => `{
+  tenant = { id = "${ID}", slug = "app", owner_did = "${owner}", plan_id = "small", happyview_version = "v",
+    public_url = "https://app.hpy.at", created_at = "2026-12-01T00:00:00Z", desired_state = "running", observed_state = "running" },
+  role = "${role}", grant = { roles = { ${roles} }, staff = false } }`;
+
+describe("projects in groups", () => {
+  it("a group's project lists for a read-only member, with their roles and the group", () => {
+    const { out, calls } = run("server/listInstances", "{}", {
+      "/v1/tenants?mine=true": {
+        status: 200,
+        body: `{ tenants = {
+          { id = "${ID}", slug = "app", owner_did = "${GROUP}", plan_id = "small", desired_state = "running", observed_state = "running",
+            role = "member", grant = { roles = { "member" }, staff = false } },
+          { id = "x", slug = "theirs", owner_did = "did:plc:mallory", role = "staff", grant = { roles = {}, staff = true } },
+          { id = "y", slug = "bare", owner_did = "did:plc:mallory" },
+        } }`,
+      },
+      "/v1/tenants?member_did=did%3Aplc%3Aalice": { status: 200, body: "{ tenants = {} }" },
+    });
+    expect(sent(calls)).toContain("get /v1/tenants?mine=true");
+    expect(out.instances.map((i: any) => i.slug)).toEqual(["app"]);
+    expect(out.instances[0]).toMatchObject({ role: "member", roles: ["member"], ownerDid: GROUP });
+  });
+
+  it("getInstance gives a group admin owner, and the team no owner DID", () => {
+    const admin = run("server/getInstance", `{ id = "${ID}" }`, {
+      [`/v1/tenants/${ID}`]: { status: 200, body: tenant(GROUP, "owner", '"admin", "member"') },
+    });
+    expect(admin.out.instance).toMatchObject({ role: "owner", roles: ["admin", "member"], ownerDid: GROUP });
+    const team = run("server/getInstance", `{ id = "${ID}" }`, {
+      [`/v1/tenants/${ID}`]: { status: 200, body: tenant(GROUP, "member", "") },
+    });
+    expect(team.out.instance.role).toBe("member");
+    expect(team.out.instance.ownerDid).toBeUndefined();
+    const staff = run("server/getInstance", `{ id = "${ID}" }`, {
+      [`/v1/tenants/${ID}`]: { status: 200, body: tenant(GROUP, "staff", "") },
+    });
+    expect(staff.out.error).toBe("NotFound");
+  });
+
+  it("a start needs deployer, and changes nothing without it", () => {
+    const short = run("server/startInstance", `{ id = "${ID}", idempotencyKey = "${KEY}" }`, {
+      [`get /v1/tenants/${ID}`]: { status: 200, body: tenant(GROUP, "member", '"billing", "member"') },
+    });
+    expect(short.out).toEqual({ error: "InsufficientRole", message: "This needs the deployer role in the project's group." });
+    expect(posted(short.calls)).toBeUndefined();
+    const ok = run("server/startInstance", `{ id = "${ID}", idempotencyKey = "${KEY}" }`, {
+      [`get /v1/tenants/${ID}`]: { status: 200, body: tenant(GROUP, "member", '"deployer", "member"') },
+      [`post /v1/tenants/${ID}/start`]: { status: 202, body: `{ operation = { id = "op", kind = "start", status = "pending" } }` },
+    });
+    expect(ok.out.jobId).toBeString();
+  });
+
+  it("passes the provisioner's group refusals through", () => {
+    for (const code of ["GroupStale", "GroupUnreachable", "GroupDisconnected", "InsufficientRole"]) {
+      const { out } = run("server/startInstance", `{ id = "${ID}", idempotencyKey = "${KEY}" }`, {
+        [`get /v1/tenants/${ID}`]: { status: 200, body: tenant(GROUP, "owner", '"admin"') },
+        [`post /v1/tenants/${ID}/start`]: { status: 503, body: `{ error = "${code}", message = "said by the provisioner" }` },
+      });
+      expect(out).toEqual({ error: code, message: "said by the provisioner" });
+    }
+  });
+
+  it("createInstance names the group, and passes GroupTermsRequired through", () => {
+    const { out, calls } = run("server/createInstance", `{ slug = "my-app", plan = "small", group = "${GROUP}", idempotencyKey = "${KEY}" }`, {
+      "/v1/tenants": { status: 403, body: `{ error = "GroupTermsRequired", message = "an admin has to accept the terms" }` },
+    });
+    expect(bodyOf(posted(calls))).toMatchObject({ owner_did: "did:plc:alice", group: GROUP });
+    expect(out.error).toBe("GroupTermsRequired");
+    const bad = run("server/createInstance", `{ slug = "my-app", plan = "small", group = "acme", idempotencyKey = "${KEY}" }`);
+    expect(bad.out.error).toBe("InvalidRequest");
+    expect(posted(bad.calls)).toBeUndefined();
+  });
+});
+
+const card = (member: boolean, asked: boolean, roles: string) => `{
+  did = "${GROUP}", handle = "acme.example", status = "connected", personal = false, host_kind = "external",
+  join_policy = "approval", join_policy_warned = false, default_roles = {}, terms_accepted = true,
+  roles = { ${roles} }, member = ${member}, asked = ${asked},
+  members = { { did = "did:plc:alice", roles = { ${roles} }, confirmed = true } },
+  projects = { { id = "${ID}", slug = "app", public_url = "https://app.hpy.at", observed_state = "running" } } }`;
+const G = encodeURIComponent(GROUP);
+
+describe("group methods", () => {
+  it("list maps the caller's groups and asks about the dids given", () => {
+    const { out, calls } = run("group/list", `{ dids = "${GROUP},did:plc:other" }`, {
+      [`/v1/groups?dids=${G},did%3Aplc%3Aother`]: {
+        status: 200,
+        body: `{ groups = { { did = "${GROUP}", handle = "acme.example", status = "connected", personal = false,
+          roles = { "admin" }, projects = 2 } }, statuses = { ["${GROUP}"] = "connected" } }`,
+      },
+    });
+    expect(sent(calls)).toContain(`get /v1/groups?dids=${G},did%3Aplc%3Aother`);
+    expect(out).toEqual({
+      groups: [{ did: GROUP, handle: "acme.example", status: "connected", personal: false, roles: ["admin"], projects: 2 }],
+      statuses: [{ did: GROUP, status: "connected" }],
+    });
+    expect(run("group/list", `{ dids = "acme" }`).out.error).toBe("InvalidRequest");
+  });
+
+  it("get shows a member the roster and projects, and staff nothing", () => {
+    const { out } = run("group/get", `{ did = "${GROUP}" }`, { [`/v1/groups/${G}`]: { status: 200, body: card(true, false, '"admin"') } });
+    expect(out.group).toMatchObject({ did: GROUP, roles: ["admin"], termsAccepted: true });
+    expect(out.group.members).toEqual([{ did: "did:plc:alice", roles: ["admin"], confirmed: true }]);
+    expect(out.group.projects).toEqual([{ id: ID, slug: "app", url: "https://app.hpy.at", state: "running" }]);
+    const staff = run("group/get", `{ did = "${GROUP}" }`, { [`/v1/groups/${G}`]: { status: 200, body: card(false, false, "") } });
+    expect(staff.out.error).toBe("NotFound");
+  });
+
+  it("grant sends the terms and says what to write as the group", () => {
+    const { out, calls } = run("group/grant", `{ did = "${GROUP}", terms = ${TERMS}, idempotencyKey = "${KEY}" }`, {
+      [`post /v1/groups/${G}/grant`]: {
+        status: 200,
+        body: `{ status = "approving", service_did = "${HP}", roles = { "member" }, join_policy = "approval" }`,
+      },
+    });
+    expect(bodyOf(posted(calls))).toEqual({ terms: { terms_version: "2026-12", text_version: "1", text: "The terms." } });
+    expect(posted(calls).opts.headers["Idempotency-Key"]).toBe(KEY);
+    expect(out).toEqual({ status: "approving", serviceDid: HP, roles: ["member"], joinPolicy: "approval" });
+    const refused = run("group/grant", `{ did = "${GROUP}", terms = ${TERMS}, idempotencyKey = "${KEY}" }`, {
+      [`post /v1/groups/${G}/grant`]: { status: 502, body: `{ error = "GroupNotFound", message = "internal words" }` },
+    });
+    expect(refused.out).toEqual({ error: "GroupNotFound", message: "That isn't a group, or its host doesn't say where it lives." });
+    expect(run("group/grant", `{ did = "${GROUP}", idempotencyKey = "${KEY}" }`).out.error).toBe("InvalidRequest");
+  });
+
+  it("confirmGrant and check act only on a group the caller can see", () => {
+    for (const [script, route] of [["group/confirmGrant", "grant/confirm"], ["group/check", "check"]]) {
+      const { out, calls } = run(script, `{ did = "${GROUP}", idempotencyKey = "${KEY}" }`, {
+        [`get /v1/groups/${G}`]: { status: 200, body: card(false, true, "") },
+        [`post /v1/groups/${G}/${route}`]: {
+          status: 200,
+          body: `{ status = "connected", warnings = { "open_join_policy" }, missing_roles = { "deployer" }, admin = true, members = 3 }`,
+        },
+      });
+      expect(out).toEqual({ status: "connected", warnings: ["open_join_policy"], missingRoles: ["deployer"] });
+      expect(sent(calls)).toContain(`post /v1/groups/${G}/${route}`);
+      const hidden = run(script, `{ did = "${GROUP}", idempotencyKey = "${KEY}" }`, {
+        [`get /v1/groups/${G}`]: { status: 200, body: card(false, false, "") },
+      });
+      expect(hidden.out.error).toBe("NotFound");
+      expect(posted(hidden.calls)).toBeUndefined();
+    }
+  });
+
+  it("request sends the message", () => {
+    const { out, calls } = run("group/request", `{ did = "${GROUP}", message = "please", idempotencyKey = "${KEY}" }`, {
+      [`post /v1/groups/${G}/request`]: { status: 200, body: `{ status = "requested" }` },
+    });
+    expect(bodyOf(posted(calls))).toEqual({ message: "please" });
+    expect(out).toEqual({ status: "requested" });
+  });
+
+  it("create makes a group, and HandleTaken is ours to word", () => {
+    const { out, calls } = run("group/create", `{ handle = "acme", name = "Acme", terms = ${TERMS}, idempotencyKey = "${KEY}" }`, {
+      "post /v1/groups": { status: 201, body: `{ did = "${GROUP}", handle = "acme.groups.hpy.camp", status = "connected", warnings = {}, missing_roles = {} }` },
+    });
+    expect(bodyOf(posted(calls))).toMatchObject({ handle: "acme", name: "Acme" });
+    expect(out).toMatchObject({ did: GROUP, handle: "acme.groups.hpy.camp", status: "connected" });
+    const taken = run("group/create", `{ handle = "acme", name = "Acme", terms = ${TERMS}, idempotencyKey = "${KEY}" }`, {
+      "post /v1/groups": { status: 409, body: `{ error = "HandleTaken", message = "x" }` },
+    });
+    expect(taken.out).toEqual({ error: "HandleTaken", message: "That handle is taken." });
+  });
+
+  it("disconnect needs an admin, or whoever started connecting it", () => {
+    const route = `post /v1/groups/${G}/disconnect`;
+    const ok = run("group/disconnect", `{ did = "${GROUP}", confirm = "acme.example", idempotencyKey = "${KEY}" }`, {
+      [`get /v1/groups/${G}`]: { status: 200, body: card(true, false, '"admin"') },
+      [route]: { status: 200, body: `{ status = "disconnected", left = true }` },
+    });
+    expect(ok.out).toEqual({ status: "disconnected", left: true });
+    expect(bodyOf(posted(ok.calls))).toEqual({ confirm: "acme.example" });
+    const member = run("group/disconnect", `{ did = "${GROUP}", confirm = "acme.example", idempotencyKey = "${KEY}" }`, {
+      [`get /v1/groups/${G}`]: { status: 200, body: card(true, false, '"deployer"') },
+    });
+    expect(member.out.error).toBe("InsufficientRole");
+    expect(posted(member.calls)).toBeUndefined();
+    const asker = run("group/disconnect", `{ did = "${GROUP}", confirm = "acme.example", idempotencyKey = "${KEY}" }`, {
+      [`get /v1/groups/${G}`]: { status: 200, body: card(false, true, "") },
+      [route]: { status: 200, body: `{ status = "disconnected" }` },
+    });
+    expect(asker.out).toEqual({ status: "disconnected", left: false });
+  });
+});
+
+const OTHER = "did:plc:other";
+const O = encodeURIComponent(OTHER);
+const MOVE = `{ id = "${ID}", group = "${OTHER}", idempotencyKey = "${KEY}" }`;
+const otherCard = (roles: string) => card(true, false, roles).replace(`did = "${GROUP}"`, `did = "${OTHER}"`);
+
+describe("moves, cards, and a group's billing (HAP-704, HAP-706)", () => {
+  it("get passes the name and a waiting request through", () => {
+    const body = card(true, false, '"admin"').replace(
+      "terms_accepted = true,",
+      `terms_accepted = true, name = "Acme",
+      request = { requested_by = "did:plc:bob", requested_at = "2026-12-16T00:00:00Z", message = "Please" },`,
+    );
+    const { out } = run("group/get", `{ did = "${GROUP}" }`, { [`/v1/groups/${G}`]: { status: 200, body } });
+    expect(out.group.name).toBe("Acme");
+    expect(out.group.request).toEqual({ requestedBy: "did:plc:bob", requestedAt: "2026-12-16T00:00:00Z", message: "Please" });
+  });
+
+  it("list passes the name, a waiting request, and the handle domain through", () => {
+    const { out } = run("group/list", "{}", {
+      "/v1/groups": {
+        status: 200,
+        body: `{ handle_domain = "groups.happyproto.at", groups = { { did = "${GROUP}", name = "Acme", status = "requested",
+          personal = false, roles = { "admin" }, projects = 0,
+          request = { requested_by = "did:plc:bob", requested_at = "2026-12-16T00:00:00Z" } } } }`,
+      },
+    });
+    expect(out.handleDomain).toBe("groups.happyproto.at");
+    expect(out.groups[0]).toMatchObject({ name: "Acme", request: { requestedBy: "did:plc:bob", requestedAt: "2026-12-16T00:00:00Z" } });
+  });
+
+  it("moveInstance needs an admin of both groups", () => {
+    const route = `post /v1/tenants/${ID}/group`;
+    const ok = run("server/moveInstance", MOVE, {
+      [`get /v1/tenants/${ID}`]: { status: 200, body: tenant(GROUP, "owner", '"admin", "member"') },
+      [`get /v1/groups/${O}`]: { status: 200, body: otherCard('"admin"') },
+      [route]: { status: 200, body: `{ moved = true }` },
+    });
+    expect(ok.out).toEqual({ moved: true });
+    expect(bodyOf(posted(ok.calls))).toEqual({ group: OTHER });
+    const notThere = run("server/moveInstance", MOVE, {
+      [`get /v1/tenants/${ID}`]: { status: 200, body: tenant(GROUP, "owner", '"admin"') },
+      [`get /v1/groups/${O}`]: { status: 200, body: otherCard('"billing"') },
+    });
+    expect(notThere.out.error).toBe("InsufficientRole");
+    expect(posted(notThere.calls)).toBeUndefined();
+    const notHere = run("server/moveInstance", MOVE, {
+      [`get /v1/tenants/${ID}`]: { status: 200, body: tenant(GROUP, "member", '"deployer"') },
+    });
+    expect(notHere.out.error).toBe("InsufficientRole");
+    for (const code of ["SameGroup", "ProjectChanged", "TrialProject", "ProjectBilled", "BillingClosed"]) {
+      const { out } = run("server/moveInstance", MOVE, {
+        [`get /v1/tenants/${ID}`]: { status: 200, body: tenant(GROUP, "owner", '"admin"') },
+        [`get /v1/groups/${O}`]: { status: 200, body: otherCard('"admin"') },
+        [route]: { status: 409, body: `{ error = "${code}" }` },
+      });
+      expect(out.error).toBe(code);
+    }
+  });
+
+  it("replaceCard opens a Checkout, and words its own refusals", () => {
+    const checkout = `{ url = "https://checkout.stripe.com/c/pay/cs_test_m", session_id = "cs_test_m", expires_at = "2026-12-20T00:00:00Z" }`;
+    const replaced = run("billing/replaceCard", `{ id = "${ID}", idempotencyKey = "${KEY}" }`, {
+      [`get /v1/tenants/${ID}`]: { status: 200, body: tenant(GROUP, "member", '"billing", "member"') },
+      [`post /v1/billing/projects/${ID}/replace-card`]: { status: 200, body: checkout },
+    });
+    expect(replaced.out.sessionId).toBe("cs_test_m");
+    const deployer = run("billing/replaceCard", `{ id = "${ID}", idempotencyKey = "${KEY}" }`, {
+      [`get /v1/tenants/${ID}`]: { status: 200, body: tenant(GROUP, "member", '"deployer", "member"') },
+    });
+    expect(deployer.out.error).toBe("InsufficientRole");
+    expect(posted(deployer.calls)).toBeUndefined();
+    for (const code of ["ReplaceCardNotAvailable", "PeriodEnding"]) {
+      const { out } = run("billing/replaceCard", `{ id = "${ID}", idempotencyKey = "${KEY}" }`, {
+        [`get /v1/tenants/${ID}`]: { status: 200, body: tenant(GROUP, "member", '"billing"') },
+        [`post /v1/billing/projects/${ID}/replace-card`]: { status: 409, body: `{ error = "${code}" }` },
+      });
+      expect(out.error).toBe(code);
+    }
+  });
+
+  it("the Portal opens for a group, never with a project too", () => {
+    const { out, calls } = run("billing/createPortalSession", `{ group = "${GROUP}", idempotencyKey = "${KEY}" }`, {
+      "post /v1/billing/portal": { status: 200, body: `{ url = "https://billing.stripe.com/p/session/x" }` },
+    });
+    expect(out.url).toBe("https://billing.stripe.com/p/session/x");
+    expect(bodyOf(posted(calls))).toEqual({ group: GROUP });
+    const both = run("billing/createPortalSession", `{ group = "${GROUP}", project = "${ID}", flow = "cancel", idempotencyKey = "${KEY}" }`);
+    expect(both.out.error).toBe("InvalidRequest");
+    expect(run("billing/createPortalSession", `{ group = "acme", idempotencyKey = "${KEY}" }`).out.error).toBe("InvalidRequest");
+  });
+
+  it("getBilling is for billing members and admins", () => {
+    const reply = `{ projects = { { tenant_id = "${ID}", slug = "app", status = "active", plan = "pro",
+      replace_card = { available = true }, recovery = { available = false } } } }`;
+    for (const roles of ['"billing"', '"admin"']) {
+      const { out } = run("group/getBilling", `{ did = "${GROUP}" }`, {
+        [`get /v1/groups/${G}`]: { status: 200, body: card(true, false, roles) },
+        [`get /v1/groups/${G}/billing`]: { status: 200, body: reply },
+      });
+      expect(out.projects).toEqual([
+        { id: ID, slug: "app", status: "active", plan: "pro", cancelAtPeriodEnd: false, recoveryAvailable: false,
+          replaceCardAvailable: true, comped: false, discounted: false },
+      ]);
+    }
+    const deployer = run("group/getBilling", `{ did = "${GROUP}" }`, {
+      [`get /v1/groups/${G}`]: { status: 200, body: card(true, false, '"deployer"') },
+    });
+    expect(deployer.out.error).toBe("InsufficientRole");
+    expect(sent(deployer.calls)).not.toContain(`get /v1/groups/${G}/billing`);
+  });
+
+  it("getServiceAccount says whether minting tokens works, for staff", () => {
+    const { out } = run("admin/getServiceAccount", "{}", {
+      "/v1/admin/service-account": {
+        status: 200,
+        body: `{ did = "${HP}", status = "failing", healthy = false, ok_at = "2026-12-16T00:00:00Z", failing_since = "2026-12-16T01:00:00Z",
+          last_error = "HappyProto's linked repo needs authorizing again" }`,
+      },
+    });
+    expect(out).toEqual({
+      did: HP,
+      status: "failing",
+      healthy: false,
+      okAt: "2026-12-16T00:00:00Z",
+      failingSince: "2026-12-16T01:00:00Z",
+      lastError: "HappyProto's linked repo needs authorizing again",
+    });
+    const untried = run("admin/getServiceAccount", "{}", {
+      "/v1/admin/service-account": { status: 200, body: `{ did = "${HP}", status = "untried", healthy = true }` },
+    });
+    expect(untried.out).toEqual({ did: HP, status: "untried", healthy: true });
+  });
+
+  it("list says when a group disconnected", () => {
+    const { out } = run("group/list", "{}", {
+      "/v1/groups": {
+        status: 200,
+        body: `{ groups = { { did = "${GROUP}", status = "disconnected", disconnected_at = "2026-12-16T00:00:00Z",
+          personal = false, roles = { "admin" }, projects = 1 } } }`,
+      },
+    });
+    expect(out.groups[0].disconnectedAt).toBe("2026-12-16T00:00:00Z");
+  });
+});

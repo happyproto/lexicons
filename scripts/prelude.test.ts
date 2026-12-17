@@ -514,6 +514,17 @@ describe("deployment shapes", () => {
     expect(sys.r1.requestedBy).toBe("system");
   });
 
+  it("takes the provisioner's word on who is the owner's side", () => {
+    const group = "did:plc:alicegroup";
+    const asked = (extra: string) => run(`return public_deployment(${OP(extra)}, "${group}")`).r1.requestedBy;
+    expect(asked("requested_by_owner = true")).toBe("owner");
+    expect(asked('requested_by = "did:plc:staff", requested_by_owner = false')).toBe("staff");
+    expect(asked(`requested_by = "${group}"`)).toBe("owner");
+    expect(asked("")).toBe("staff");
+    expect(JSON.stringify(run(`return public_deployment(${OP("requested_by_owner = true")}, "${group}")`).r1))
+      .not.toContain("requested_by");
+  });
+
   it("marks what started the container", () => {
     const cases: [string, string, boolean][] = [
       ["create", "{}", true],
@@ -882,44 +893,76 @@ describe("validate", () => {
 
 describe("owned_tenant", () => {
   const ID = "7c6c1a1e-0000-4000-8000-000000000001";
-  const reply = (owner: string, deleted = "nil") => `
-    __decoded["T"] = { tenant = { id = "${ID}", owner_did = "${owner}", deleted_at = ${deleted} }, current_operation = { id = "op" } }
+  const reply = (owner: string, deleted = "nil", role = owner === "did:plc:alice" ? "owner" : "staff", roles = "") => `
+    __decoded["T"] = { tenant = { id = "${ID}", owner_did = "${owner}", deleted_at = ${deleted} }, current_operation = { id = "op" },
+      role = "${role}", grant = { roles = { ${roles} }, staff = false } }
     __reply = function() return { status = 200, body = "T", headers = {} } end`;
 
   it("the caller's own live tenant comes back with its operation", () => {
     const { r1, r2, calls } = run(`${reply("did:plc:alice")}
-      return owned_tenant(${CTX}, "${ID}")`);
+      return owned_tenant(${CTX}, "${ID}", "member")`);
     expect(r1.tenant.id).toBe(ID);
     expect(r1.current_operation).toEqual({ id: "op" });
-    expect(r2).toBeNull();
+    expect(r2).toBe("owner");
     expect(calls.map((c) => `${c.fn} ${c.url}`)).toEqual([`get http://provisioner:8080/v1/tenants/${ID}`]);
+  });
+
+  it("a group member's role decides, and a short one is InsufficientRole", () => {
+    const group = "did:plc:group";
+    for (const [roles, need, ok] of [
+      ['"deployer", "member"', "deployer", true],
+      ['"billing", "member"', "billing", true],
+      ['"member"', "member", true],
+      ['"member"', "deployer", false],
+      ['"billing"', "admin", false],
+    ] as const) {
+      const { r1, r2 } = run(`${reply(group, "nil", "member", roles)}
+        return owned_tenant(${CTX}, "${ID}", "${need}")`);
+      if (ok) {
+        expect([need, r1?.tenant?.id, r2]).toEqual([need, ID, "member"]);
+      } else {
+        expect([need, r1, r2]).toEqual([need, null, { error: "InsufficientRole", message: `This needs the ${need} role in the project's group.` }]);
+      }
+    }
+    const { r1, r2 } = run(`${reply(group, "nil", "owner", '"admin"')}
+      return owned_tenant(${CTX}, "${ID}", "admin")`);
+    expect([r1.tenant.id, r2]).toEqual([ID, "owner"]);
+  });
+
+  it("its team alone may read it, and anything more is NotFound", () => {
+    const read = run(`${reply("did:plc:someone", "nil", "member", "")}
+      return owned_tenant(${CTX}, "${ID}", "member")`);
+    expect(read.r1.tenant.id).toBe(ID);
+    const start = run(`${reply("did:plc:someone", "nil", "member", "")}
+      return owned_tenant(${CTX}, "${ID}", "deployer")`);
+    expect([start.r1, start.r2]).toEqual([null, { error: "NotFound", message: "instance not found" }]);
   });
 
   it("another owner's tenant is NotFound, though the provisioner returned it", () => {
     const { r1, r2 } = run(`${reply("did:plc:mallory")}
-      return owned_tenant(${CTX}, "${ID}")`);
+      return owned_tenant(${CTX}, "${ID}", "member")`);
     expect(r1).toBeNull();
     expect(r2).toEqual({ error: "NotFound", message: "instance not found" });
   });
 
   it("a deleted tenant is NotFound, in the same words", () => {
     const { r1, r2 } = run(`${reply("did:plc:alice", '"2026-10-02T09:00:00Z"')}
-      return owned_tenant(${CTX}, "${ID}")`);
+      return owned_tenant(${CTX}, "${ID}", "member")`);
     expect(r1).toBeNull();
     expect(r2).toEqual({ error: "NotFound", message: "instance not found" });
   });
 
   it("with include_deleted, the caller's own deleted tenant comes back", () => {
     const { r1, r2 } = run(`${reply("did:plc:alice", '"2026-10-02T09:00:00Z"')}
-      return owned_tenant(${CTX}, "${ID}", true)`);
+      return owned_tenant(${CTX}, "${ID}", "admin", true)`);
     expect(r1.tenant.id).toBe(ID);
-    expect(r2).toBeNull();
+    expect(r2).toBe("owner");
   });
 
   it("with include_deleted, another owner's tenant is still NotFound", () => {
     for (const deleted of ["nil", '"2026-10-02T09:00:00Z"']) {
       const { r1, r2 } = run(`${reply("did:plc:mallory", deleted)}
-        return owned_tenant(${CTX}, "${ID}", true)`);
+        return owned_tenant(${CTX}, "${ID}", "admin", true)`);
       expect(r1).toBeNull();
       expect(r2).toEqual({ error: "NotFound", message: "instance not found" });
     }
@@ -937,7 +980,7 @@ describe("owned_tenant", () => {
     const { r1, r2 } = run(`
       __decoded["E"] = { error = "Internal", message = "SECRET" }
       __reply = function() return { status = 500, body = "E", headers = {} } end
-      return owned_tenant(${CTX}, "${ID}")`);
+      return owned_tenant(${CTX}, "${ID}", "member")`);
     expect(r1).toBeNull();
     expect(r2.error).toBe("Upstream");
     expect(JSON.stringify(r2)).not.toContain("SECRET");

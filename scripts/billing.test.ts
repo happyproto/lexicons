@@ -436,7 +436,7 @@ describe("the instance shape", () => {
     id = "${ID}", slug = "app", owner_did = "did:plc:alice", plan_id = "pro",
     happyview_version = "v", public_url = "https://app.hpy.at", created_at = "2026-11-25T00:00:00Z",
     desired_state = "stopped", observed_state = "stopped"${extra}
-  } }`;
+  }, role = "owner" }`;
 
   it("reports the plan a trial runs at, why it was stopped, and a wait for room", () => {
     const { out } = run("server/getInstance", `{ id = "${ID}" }`, {
@@ -497,7 +497,7 @@ describe("billing refusals on instance changes", () => {
     const { out } = run("server/startInstance", `{ id = "${ID}", idempotencyKey = "${KEY}" }`, {
       [`/v1/tenants/${ID}`]: {
         status: 200,
-        body: `{ tenant = { id = "${ID}", owner_did = "did:plc:alice" } }`,
+        body: `{ tenant = { id = "${ID}", owner_did = "did:plc:alice" }, role = "owner" }`,
       },
       [`/v1/tenants/${ID}/start`]: { status: 402, body: refusal("TrialCapReached") },
     });
@@ -511,7 +511,7 @@ describe("billing refusals on instance changes", () => {
     expect(create.out.error).toBe("PlanNeedsCard");
     const update = run("server/updateInstance", `{ id = "${ID}", plan = "pro", idempotencyKey = "${KEY}" }`, {
       [`patch /v1/tenants/${ID}`]: { status: 409, body: refusal("PlanNeedsCard") },
-      [`get /v1/tenants/${ID}`]: { status: 200, body: `{ tenant = { id = "${ID}", owner_did = "did:plc:alice" } }` },
+      [`get /v1/tenants/${ID}`]: { status: 200, body: `{ tenant = { id = "${ID}", owner_did = "did:plc:alice" }, role = "owner" }` },
     });
     expect(update.out.error).toBe("PlanNeedsCard");
   });
@@ -520,7 +520,7 @@ describe("billing refusals on instance changes", () => {
     const { out } = run("server/startInstance", `{ id = "${ID}", idempotencyKey = "${KEY}" }`, {
       [`/v1/tenants/${ID}`]: {
         status: 200,
-        body: `{ tenant = { id = "${ID}", owner_did = "did:plc:alice" } }`,
+        body: `{ tenant = { id = "${ID}", owner_did = "did:plc:alice" }, role = "owner" }`,
       },
       [`/v1/tenants/${ID}/start`]: { status: 409, body: refusal("TrialPoolFull") },
     });
@@ -534,14 +534,14 @@ describe("billing refusals on instance changes", () => {
     ] as const) {
       const { out } = run("server/updateInstance", `{ id = "${ID}", plan = "pro", idempotencyKey = "${KEY}" }`, {
         [`patch /v1/tenants/${ID}`]: { status, body: refusal(code) },
-        [`get /v1/tenants/${ID}`]: { status: 200, body: `{ tenant = { id = "${ID}", owner_did = "did:plc:alice" } }` },
+        [`get /v1/tenants/${ID}`]: { status: 200, body: `{ tenant = { id = "${ID}", owner_did = "did:plc:alice" }, role = "owner" }` },
       });
       expect(out.error).toBe(code);
     }
   });
 
   it("a downgrade that waits for the period end answers its plan and date, and starts no job", () => {
-    const owned = { status: 200, body: `{ tenant = { id = "${ID}", owner_did = "did:plc:alice" } }` };
+    const owned = { status: 200, body: `{ tenant = { id = "${ID}", owner_did = "did:plc:alice" }, role = "owner", grant = { roles = {}, staff = false } }` };
     const change = (status: number, body: string, extra = "") =>
       run("server/updateInstance", `{ id = "${ID}", plan = "starter"${extra}, idempotencyKey = "${KEY}" }`, {
         [`patch /v1/tenants/${ID}`]: { status, body },
@@ -592,7 +592,7 @@ describe("billing refusals on instance changes", () => {
         status: 402,
         body: `{ error = "PaymentRequired", message = "x", details = { checkout = false, project = "${ID}", status = "past_due" } }`,
       },
-      [`get /v1/tenants/${ID}`]: { status: 200, body: `{ tenant = { id = "${ID}", owner_did = "did:plc:alice" } }` },
+      [`get /v1/tenants/${ID}`]: { status: 200, body: `{ tenant = { id = "${ID}", owner_did = "did:plc:alice" }, role = "owner" }` },
     });
     expect(out.error).toBe("PaymentRequired");
     expect(out.message).toBe("Fix this project's payment before changing its plan.");
@@ -735,6 +735,7 @@ describe("per-project billing on actor.getAccount", () => {
           current_period_end = "2026-12-21T15:00:00Z", cancel_at_period_end = true,
           pending_plan = { plan = "starter", at = "2026-12-21T15:00:00Z" },
           action_required = { invoice_url = "https://invoice.stripe.com/i/x" }, recovery = { available = true },
+          replace_card = { available = true },
           hold = { reason = "payment_failed", at = "2026-12-10T15:00:00Z", data_kept_until = "2027-01-09T15:00:00Z" },
           comped = false, discounted = true, subscription_id = "sub_secret" },
         { tenant_id = "${OTHER}", slug = "cb", status = "none", plan = "starter", unsubscribed_at = "2027-02-01T00:00:00Z",
@@ -760,6 +761,7 @@ describe("per-project billing on actor.getAccount", () => {
         pendingPlan: { plan: "starter", at: "2026-12-21T15:00:00Z" },
         actionRequired: { invoiceUrl: "https://invoice.stripe.com/i/x" },
         recoveryAvailable: true,
+        replaceCardAvailable: true,
         hold: { reason: "payment_failed", at: "2026-12-10T15:00:00Z", dataKeptUntil: "2027-01-09T15:00:00Z" },
         comped: false,
         discounted: true,
@@ -771,6 +773,7 @@ describe("per-project billing on actor.getAccount", () => {
         plan: "starter",
         cancelAtPeriodEnd: false,
         recoveryAvailable: false,
+        replaceCardAvailable: false,
         hold: { reason: "closed_beta_ended", at: "2027-02-01T00:00:00Z" },
         unsubscribedAt: "2027-02-01T00:00:00Z",
         comped: false,
@@ -947,7 +950,11 @@ describe("billing.createPortalSession per project", () => {
 });
 
 describe("project overage", () => {
-  const OWNED = { status: 200, body: `{ tenant = { id = "${ID}", owner_did = "did:plc:alice" } }` };
+  const OWNED = { status: 200, body: `{ tenant = { id = "${ID}", owner_did = "did:plc:alice" }, role = "owner" }` };
+  const GROUP = (roles: string) => ({
+    status: 200,
+    body: `{ tenant = { id = "${ID}", owner_did = "did:plc:team" }, role = "member", grant = { roles = { ${roles} } } }`,
+  });
   const OVERAGE = `{
     enabled = true, cap_cents = 500, enabled_at = "2026-12-16T20:00:00Z", spent_cents = 120,
     period = { start = "2026-12-01", ["end"] = "2027-01-01" }, can_enable = true, exempt = false,
@@ -1081,5 +1088,28 @@ describe("project overage", () => {
       );
       expect(out.error).toBe(code);
     }
+  });
+
+  it("lets any member of the project's group read it, and only billing members change it", () => {
+    const read = run("billing/getProjectOverage", `{ id = "${ID}" }`, {
+      [`/v1/tenants/${ID}`]: GROUP(`"deployer"`),
+      [`/v1/tenants/${ID}/overage`]: { status: 200, body: OVERAGE },
+    });
+    expect(read.out).toEqual(PUBLIC);
+    const set = (roles: string) =>
+      run(
+        "billing/setProjectOverage",
+        `{ id = "${ID}", enabled = true, capCents = 500, idempotencyKey = "${KEY}" }`,
+        {
+          [`/v1/tenants/${ID}`]: GROUP(roles),
+          [`/v1/tenants/${ID}/overage`]: { status: 200, body: OVERAGE },
+        },
+      );
+    const refused = set(`"deployer"`);
+    expect(refused.out.error).toBe("InsufficientRole");
+    expect(refused.calls.some((c) => c.url?.endsWith("/overage"))).toBe(false);
+    const allowed = set(`"billing"`);
+    expect(allowed.out).toEqual(PUBLIC);
+    expect(allowed.calls.some((c) => c.url?.endsWith("/overage"))).toBe(true);
   });
 });

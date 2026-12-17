@@ -54,9 +54,10 @@ Each source declares which prelude blocks it needs:
 | `gate` | `gate_admin(ctx)`, `gate_customer(ctx)`, `gate_owner(ctx)`, `in_customers_space(ctx)` | `failure`, `access`, `validate`, `authority`, `signup` |
 | `urlencode` | `url_encode(s)`, for query values and path segments, DIDs included | — |
 | `clickhouse` | `query(ctx, sql, params)` | `json`, `failure`, `urlencode` |
-| `provisioner` | `provisioner(ctx, method, path, body?, key?)`, `provisioner_failure(status, body)`, `owned_tenant(ctx, id)` | `json`, `failure` |
-| `members` | `members.access(ctx)`, `members.gate(ctx)`, `members.gate_invited(ctx)`, `members.tenant(ctx, id, access)`, `members.tenants(ctx)`, `members.ACCESS`, `members.INVITED_HEADERS`: project members (see [Project members](#project-members)), one table like `billing` | `json`, `failure`, `provisioner`, `urlencode`, `gate` and its own |
+| `provisioner` | `provisioner(ctx, method, path, body?, key?)`, `provisioner_failure(status, body)`, `owned_tenant(ctx, id, need, include_deleted?)` | `json`, `failure` |
+| `members` | `members.access(ctx)`, `members.gate(ctx)`, `members.gate_invited(ctx)`, `members.tenant(ctx, id, access)`, `members.tenants(ctx)`, `members.standing(instance, tenant, grant, role)`, `members.ACCESS`, `members.INVITED_HEADERS`: project members (see [Project members](#project-members)), one table like `billing` | `json`, `failure`, `provisioner`, `urlencode`, `gate` and its own |
 | `billing` | `billing.failure(status, body)`, `billing.public(b)`, `billing.url(ctx, v)`, `billing.time(v)`, `billing.text(v)`: one table, to stay under Lua's 200 locals | `json`, `failure`, `provisioner` |
+| `groups` | `groups.failure(status, body)`, `groups.terms(t)`, `groups.connection(b)`, `groups.visible(ctx, did)`, `groups.admin(body)`: the groups that own projects, one table like `billing` | `json`, `failure`, `provisioner`, `urlencode` |
 | `instance` | `public_instance(t, op)`, `admin_instance(t, op, host_name)`, `instance_state(t, op)`, `public_operation(op)` | `json` |
 | `jobs` | `follow_operation(op)`, which starts the `instance.operation` job as the caller | `failure` |
 | `preferences` | `preferences.*` for the caller's preferences space (`space`, `read`, `write`, `proven`, `promote`, `sync`, `is_email`, `same_email`); `contact_failure(status, body)`, which passes the contact-email routes' own codes (`CONTACT_ERRORS`) and hands everything else to `provisioner_failure` | `json`, `failure`, `provisioner`, `gate`, `access`, `validate`, `authority` |
@@ -291,6 +292,7 @@ authority needs a TXT record naming the account whose repo holds it:
 | `_lexicon.actor.happyproto.at` | `did=did:plc:mo7vq4jbioxwafy5zkcc3eux` |
 | `_lexicon.admin.happyproto.at` | `did=did:plc:mo7vq4jbioxwafy5zkcc3eux` |
 | `_lexicon.fleet.happyproto.at` | `did=did:plc:mo7vq4jbioxwafy5zkcc3eux` |
+| `_lexicon.group.happyproto.at` | `did=did:plc:mo7vq4jbioxwafy5zkcc3eux` |
 | `_lexicon.plugin.happyproto.at` | `did=did:plc:mo7vq4jbioxwafy5zkcc3eux` |
 | `_lexicon.registry.happyproto.at` | `did=did:plc:mo7vq4jbioxwafy5zkcc3eux` |
 | `_lexicon.server.happyproto.at` | `did=did:plc:mo7vq4jbioxwafy5zkcc3eux` |
@@ -486,7 +488,18 @@ Someone the customer gate refuses, but who is on an instance's team (one of its 
 - `actor.getTerms` and `actor.acceptTerms` admit members.
 - Every other customer endpoint keeps `gate_customer`, so a member can't change, stop, delete or pay for anything.
 
-A member's ticket is the owner's kind, which the instance honours only while they are one of its users. Group roles replace all of this in orgs Phase 1.
+A member's ticket is the owner's kind, which the instance honours only while they are one of its users.
+
+### Groups
+
+Projects belong to groups (HAP-650), and a caller's roles in a project's group (`admin`, `billing`, `deployer`, `member`) decide what they may do with it. The provisioner reads the rosters and answers every tenant read with the caller's `role` (`owner` for a person's own project or a group admin, `member`, or `staff`) and `grant.roles`. Scripts don't compare `owner_did` with the caller.
+
+- `owned_tenant(ctx, id, need)` refuses `staff` and anything without a role as `NotFound`, and a group member short of `need` as `InsufficientRole`. A team member alone may only read.
+- `server.listInstances` asks for `mine`, so staff see only their own and their groups' projects, and drops any row without the caller's own standing.
+- `server.getInstance` and `server.listInstances` add `role`, `roles` and, for a group member, `ownerDid`.
+- `server.createInstance` takes an optional `group`.
+- `at.happyproto.group.*` connects, makes, lists, reads and disconnects groups. The provisioner answers staff for any group, so `get`, `check` and `confirmGrant` first check that the caller is in the group or started connecting it, and `disconnect` that they're its admin.
+- The provisioner's `GroupStale`, `GroupUnreachable`, `GroupDisconnected` and `InsufficientRole` pass through.
 
 ### Bootstrapping the spaces
 

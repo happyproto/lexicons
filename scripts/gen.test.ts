@@ -50,7 +50,8 @@ describe("parsePrelude", () => {
     expect([...blocks.keys()]).toEqual([
       "json", "failure", "validate", "access", "authority", "signup", "gate", "urlencode", "clickhouse",
       "provisioner",
-      "members", "billing", "preferences", "instance", "deployments", "jobs", "domains", "scaler", "keys", "usage", "records", "metrics", "release",
+      "members", "billing", "groups",
+      "preferences", "instance", "deployments", "jobs", "domains", "scaler", "keys", "usage", "records", "metrics", "release",
       "registry",
     ]);
   });

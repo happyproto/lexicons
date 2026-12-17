@@ -23,7 +23,7 @@ function handle(input, ctx)
     return failure("InvalidRequest", "domainId must be a UUID.")
   end
 
-  local found, missing = owned_tenant(ctx, id)
+  local found, missing = owned_tenant(ctx, id, "deployer")
   if not found then return missing end
 
   local status, body = provisioner(ctx, "POST",

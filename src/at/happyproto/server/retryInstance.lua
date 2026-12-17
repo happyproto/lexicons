@@ -29,7 +29,7 @@ function handle(input, ctx)
   end
 
   -- Safe in the path: is_uuid admits only hex digits and hyphens.
-  local found, missing = owned_tenant(ctx, id)
+  local found, missing = owned_tenant(ctx, id, "deployer")
   if not found then return missing end
 
   local status, body = provisioner(ctx, "POST", "/v1/tenants/" .. id .. "/retry", nil, input.idempotencyKey)

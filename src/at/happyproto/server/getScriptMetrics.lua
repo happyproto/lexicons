@@ -20,7 +20,7 @@ function handle(input, ctx)
   local asked, invalid = metrics_params(input)
   if not asked then return invalid end
 
-  local found, missing = owned_tenant(ctx, id)
+  local found, missing = owned_tenant(ctx, id, "member")
   if not found then return missing end
 
   -- Safe in the path: is_uuid admits only hex digits and hyphens, and the

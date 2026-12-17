@@ -13,7 +13,7 @@
  * stored, so a retry runs again.
  *
  * Control routes, all under /__:
- *   POST /__state    seed { tenants?, operations?, plans?, hosts?, staff?, instanceLimit?,
+ *   POST /__state    seed { tenants?, groups?, operations?, plans?, hosts?, staff?, instanceLimit?,
  *                    entitlementMode?, invites?, accountTerms?, accountTermsAt?, termsPrevious?,
  *                    maintenanceUnsubscribed?, notifications? }. maintenanceUnsubscribed lists
  *                    the DIDs that used a notice's one-click unsubscribe. notifications maps a DID
@@ -93,6 +93,8 @@ let idempotency = new Map<string, { request: string; status: number; body: Json 
 function fresh() {
   return {
     tenants: [] as Json[],
+    /** Group DID -> member DID -> roles, as the provisioner's roster cache holds them. */
+    groups: {} as Record<string, Record<string, string[]>>,
     operations: [] as Json[],
     plans: DEFAULT_PLANS as Json[],
     hosts: [] as Json[],
@@ -252,6 +254,27 @@ function tenantRow(t: Json): Json {
 
 /** A seeded tenant's `members`: its team besides the owner (HAP-746). */
 const isMember = (t: Json, did: string) => !t.deleted_at && Array.isArray(t.members) && t.members.includes(did);
+
+const ALL_ROLES = ["admin", "billing", "deployer", "member"];
+
+/**
+ * The caller's standing on a tenant, as authz::access gives it: `role` the
+ * old field (owner, member or staff) and `roles` their roles in its group.
+ * Null when they have none.
+ */
+function standing(t: Json, actor: string, staff: boolean): { role: string; roles: string[] } | null {
+  if (t.owner_did === actor) return { role: "owner", roles: ALL_ROLES };
+  const roles = state.groups[t.owner_did]?.[actor];
+  if (roles) return { role: roles.includes("admin") ? "owner" : "member", roles };
+  if (isMember(t, actor)) return { role: "member", roles: [] };
+  return staff ? { role: "staff", roles: [] } : null;
+}
+
+/** A list row: the tenant, with the caller's standing as the provisioner adds it. */
+function listed(t: Json, actor: string, staff: boolean): Json {
+  const s = standing(t, actor, staff) ?? { role: null, roles: [] };
+  return { ...tenantRow(t), role: s.role, grant: { roles: s.roles, staff } };
+}
 
 /** The newest pending or running operation for a tenant, full shape. */
 function activeOperation(tenantId: string): Json {
@@ -993,20 +1016,23 @@ async function route(req: Request, url: URL, actor: string, body: Json): Promise
     if (!staff && member !== actor) return error(403, "Forbidden", "you can only list your own instances");
     const tenants = state.tenants
       .filter((t) => isMember(t, member))
-      .map((t) => ({ ...tenantRow(t), current_operation: compactOperation(activeOperation(t.id)) }));
+      .map((t) => ({ ...listed(t, actor, staff), current_operation: compactOperation(activeOperation(t.id)) }));
     return reply(200, { tenants });
   }
 
   if (req.method === "GET" && resource === "tenants" && parts.length === 2) {
     const asked = url.searchParams.get("owner_did");
+    const mine = url.searchParams.get("mine") === "true";
     let owner: string | null;
-    if (staff) owner = asked;
+    if (staff && !mine) owner = asked;
     else if (asked === null || asked === actor) owner = actor;
     else return error(403, "Forbidden", "you can only list your own instances");
+    // The caller's own, and every project of a group they're in.
+    const theirs = (t: Json) => t.owner_did === owner || (owner === actor && !!state.groups[t.owner_did]?.[actor]);
     const tenants = state.tenants
-      .filter((t) => !t.deleted_at && (owner === null || t.owner_did === owner))
+      .filter((t) => !t.deleted_at && (owner === null || theirs(t)))
       .map((t) => ({
-        ...tenantRow(t),
+        ...listed(t, actor, staff),
         current_operation:
           "current_operation" in t ? t.current_operation : compactOperation(activeOperation(t.id)),
       }));
@@ -1015,19 +1041,11 @@ async function route(req: Request, url: URL, actor: string, body: Json): Promise
 
   if (req.method === "GET" && resource === "tenants" && parts.length === 3) {
     const tenant = state.tenants.find((t) => t.id === id);
-    const role = !tenant
-      ? null
-      : tenant.owner_did === actor
-        ? "owner"
-        : isMember(tenant, actor)
-          ? "member"
-          : staff
-            ? "staff"
-            : null;
-    if (!role) return error(404, "NotFound", "instance not found");
+    const s = tenant ? standing(tenant, actor, staff) : null;
+    if (!tenant || !s) return error(404, "NotFound", "instance not found");
     const current =
       "current_operation" in tenant ? tenant.current_operation : activeOperation(tenant.id);
-    return reply(200, { tenant: tenantRow(tenant), current_operation: current, role });
+    return reply(200, { tenant: tenantRow(tenant), current_operation: current, role: s.role, grant: { roles: s.roles, staff } });
   }
 
   if (resource === "invites" && parts.length === 2 && (req.method === "GET" || req.method === "POST")) {

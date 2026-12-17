@@ -28,6 +28,11 @@
             "project": {
               "type": "string",
               "description": "Per-project billing: the project whose subscription flow cancel ends. Only with flow cancel."
+            },
+            "group": {
+              "type": "string",
+              "format": "did",
+              "description": "A group's own Portal, for a billing member of it: its invoices and cards. Not with project."
             }
           }
         }
@@ -240,6 +245,22 @@
         {
           "name": "ReservationPaid",
           "description": "The project's Checkout was paid before it could be cancelled, so the project was created instead."
+        },
+        {
+          "name": "InsufficientRole",
+          "description": "The caller's role in the project's group is short of what this needs."
+        },
+        {
+          "name": "GroupStale",
+          "description": "Passed through from the provisioner: the project's group's roles couldn't be confirmed recently. Try again shortly."
+        },
+        {
+          "name": "GroupUnreachable",
+          "description": "Passed through from the provisioner: the project's group's host didn't answer, so its roles couldn't be confirmed."
+        },
+        {
+          "name": "GroupDisconnected",
+          "description": "Passed through from the provisioner: the project's group is disconnected, so the project is read-only."
         },
         {
           "name": "Upstream",
