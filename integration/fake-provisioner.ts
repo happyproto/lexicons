@@ -609,7 +609,6 @@ function accountBody(actor: string): Json {
   const recorded = state.accountEmails[actor] ?? {};
   return {
     instance_count: count,
-    instance_limit: state.instanceLimit,
     email: recorded.email ?? null,
     email_confirmed: recorded.email_confirmed ?? null,
     email_seen_at: recorded.email_seen_at ?? null,

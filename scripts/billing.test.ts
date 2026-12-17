@@ -330,7 +330,7 @@ describe("billing.createPortalSession", () => {
 
 describe("actor.getAccount", () => {
   const account = (extra: string) => ({
-    "/v1/account": { status: 200, body: `{ instance_count = 1, instance_limit = 3${extra} }` },
+    "/v1/account": { status: 200, body: `{ instance_count = 1${extra} }` },
   });
 
   it("carries the account's billing and whether the trial pool is full", () => {
@@ -575,7 +575,7 @@ describe("billing refusals on instance changes", () => {
         {
           "/v1/account": {
             status: 200,
-            body: `{ instance_count = 1, instance_limit = 3, billing = { status = "none", billing_model = "project", projects = {
+            body: `{ instance_count = 1, billing = { status = "none", billing_model = "project", projects = {
               { tenant_id = "${ID}", slug = "my-app", status = "active", plan = "pro", pending_plan = ${pending} } } } }`,
           },
         },
@@ -723,7 +723,7 @@ const OTHER = "22222222-2222-4222-8222-222222222222";
 
 describe("per-project billing on actor.getAccount", () => {
   const account = (extra: string) => ({
-    "/v1/account": { status: 200, body: `{ instance_count = 1, instance_limit = 3${extra} }` },
+    "/v1/account": { status: 200, body: `{ instance_count = 1${extra} }` },
   });
 
   it("carries each project's subscription and each reservation, field by field", () => {
