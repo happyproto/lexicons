@@ -153,6 +153,8 @@ const UNGATED: Record<string, string> = {
   "at/happyproto/actor/confirmContactEmail": "signed-in only, its own customer-or-staff check",
   "at/happyproto/actor/removeContactEmail": "signed-in only, its own customer-or-staff check",
   "at/happyproto/actor/setNotices": "signed-in only, its own customer-or-staff check",
+  "at/happyproto/actor/listNotifications": "signed-in only, its own customer-or-staff check",
+  "at/happyproto/actor/markNotificationsRead": "signed-in only, its own customer-or-staff check",
   // Its callers are not customers yet; the invite token is the authority.
   "at/happyproto/actor/acceptInvite": "signed-in only, the token is the authority",
 };

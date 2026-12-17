@@ -1046,9 +1046,11 @@ end
 -- managing app (the HAPPYPROTO_APP script variable), so no other app reads it
 -- without HappyProto's say. Scripts read it through spaces:read.
 --
--- Its records, each at rkey `self`, written only as the owner:
---   at.happyproto.preferences.contact  {email?, pendingEmail?, source, updatedAt}
---   at.happyproto.preferences.notices  {maintenance, updatedAt}
+-- Its records, written only as the owner:
+--   at.happyproto.preferences.contact  {email?, pendingEmail?, source, updatedAt}, at self
+--   at.happyproto.preferences.notices  {maintenance, updatedAt}, at self
+--   at.happyproto.preferences.notification  one per notification, at its id
+--   at.happyproto.preferences.notificationState  {seenAt, updatedAt}, at self
 -- A contact record without `email` is an owner who removed theirs; with
 -- `pendingEmail`, a change waiting for its link. No record yet means sign-in
 -- has never seeded one. The provisioner keeps only the space's uri and proof
@@ -1088,6 +1090,11 @@ local preferences = {
   RKEY = "self",
   -- preferences.space's reason while contact email is switched off.
   OFF = "contact email is not switched on",
+  NOTIFICATION = "at.happyproto.preferences.notification",
+  NOTIFICATION_STATE = "at.happyproto.preferences.notificationState",
+  -- How many notifications the space keeps, and for how long.
+  KEEP = 100,
+  KEEP_DAYS = 90,
 }
 
 --- The caller's PDS address and whether the PDS says it is confirmed, or
@@ -1306,6 +1313,156 @@ function preferences.promote(ctx, uri, record)
     preferences.alert_change(ctx, record.email, promoted.email)
   end
   return promoted
+end
+
+--- A dashboard path, or nil: anything else (another origin, a scheme) is
+--- never linked.
+function preferences.path(s)
+  if type(s) ~= "string" or #s > 512 or s:sub(1, 1) ~= "/" or s:sub(2, 2) == "/"
+    or s:find("[%s%c\\]") then
+    return nil
+  end
+  return s
+end
+
+--- A notification as the provisioner answers it, as a record copied at
+--- `copied_at`: nil when it is malformed.
+function preferences.notification_record(n, copied_at)
+  if type(n) ~= "table" or type(n.id) ~= "string" or not n.id:match("^[%w%-]+$") or #n.id > 128
+    or type(n.kind) ~= "string" or type(n.title) ~= "string" or n.title == ""
+    or type(n.created_at) ~= "string" then
+    return nil
+  end
+  local record = {
+    ["$type"] = preferences.NOTIFICATION,
+    kind = n.kind,
+    title = n.title,
+    createdAt = n.created_at,
+    copiedAt = copied_at,
+  }
+  if type(n.body) == "string" and n.body ~= "" then record.body = n.body end
+  if type(n.project) == "table" and type(n.project.slug) == "string" then
+    record.project = { slug = n.project.slug }
+    if type(n.project.id) == "string" then record.project.id = n.project.id end
+  end
+  if is_did(n.group) then record.group = n.group end
+  record.link = preferences.path(n.link)
+  return record
+end
+
+--- When a stored notification reached the space: its copiedAt, or its
+--- createdAt for one without.
+function preferences.copied_at(r)
+  return type(r.copiedAt) == "string" and r.copiedAt or r.createdAt
+end
+
+--- A stored notification as the dashboard reads it. `seen_at` is the read
+--- state's seenAt, or nil: everything copied by then is read.
+function preferences.notification_view(id, r, seen_at)
+  local out = {
+    id = id,
+    kind = type(r.kind) == "string" and r.kind or "unknown",
+    title = r.title,
+    createdAt = r.createdAt,
+    read = type(r.readAt) == "string"
+      or (type(seen_at) == "string" and preferences.copied_at(r) <= seen_at),
+  }
+  if type(r.body) == "string" then out.body = r.body end
+  if type(r.project) == "table" and type(r.project.slug) == "string" then
+    out.project = { slug = r.project.slug }
+    if type(r.project.id) == "string" then out.project.id = r.project.id end
+  end
+  if is_did(r.group) then out.group = r.group end
+  out.link = preferences.path(r.link)
+  return out
+end
+
+--- The caller's notifications in the space, newest first: a list of
+--- `{id, record}` they wrote, or nil and why.
+function preferences.stored_notifications(ctx, uri)
+  local space = spaces.get(uri)
+  local out, cursor = {}, nil
+  -- The space keeps at most KEEP, and a read adds at most KEEP more.
+  for _ = 1, 3 do
+    local ok, page = pcall(function()
+      return space:records({ collection = preferences.NOTIFICATION, limit = 100, cursor = cursor })
+    end)
+    if not ok or type(page) ~= "table" then
+      log.warn("could not read notifications", { error = tostring(page) })
+      return nil, "the preferences space could not be read"
+    end
+    for _, r in ipairs(page.records or {}) do
+      local rec = r.record
+      if r.author_did == ctx.caller_did and type(rec) == "table" and type(rec.title) == "string"
+        and type(rec.createdAt) == "string" then
+        out[#out + 1] = { id = r.rkey, record = rec }
+      end
+    end
+    cursor = page.cursor
+    if type(cursor) ~= "string" or cursor == "" then break end
+  end
+  table.sort(out, function(a, b)
+    if a.record.createdAt ~= b.record.createdAt then return a.record.createdAt > b.record.createdAt end
+    return a.id > b.id
+  end)
+  return out
+end
+
+--- Copy `pending` (what /v1/account/notifications/pending answered) into the
+--- space, mark it copied there, and drop what is past KEEP or KEEP_DAYS.
+--- Answers the stored list as stored_notifications does, or nil and a
+--- failure table. One already in the space is never written again, so a
+--- copy whose mark was lost can't undo its readAt.
+function preferences.sync_notifications(ctx, uri, pending)
+  local clock = require("internal.time")
+  local copied_at = clock.to_iso8601(clock.now())
+  local stored = preferences.stored_notifications(ctx, uri)
+  if not stored then return nil, failure("Upstream", "Your notifications could not be read.") end
+  local have = {}
+  for _, n in ipairs(stored) do have[n.id] = true end
+
+  local copied, added = {}, false
+  local space = spaces.get(uri)
+  for _, n in ipairs(pending.notifications or {}) do
+    local record = preferences.notification_record(n, copied_at)
+    if record and have[n.id] then
+      copied[#copied + 1] = n.id
+    elseif record then
+      local ok, err = pcall(function()
+        return space:put_record({ collection = preferences.NOTIFICATION, rkey = n.id, record = record })
+      end)
+      if ok then
+        copied[#copied + 1] = n.id
+        added = true
+      else
+        log.warn("could not store a notification", { id = n.id, error = tostring(err) })
+      end
+    end
+  end
+  if #copied > 0 then
+    local marked = provisioner(ctx, "POST", "/v1/account/notifications/delivered",
+      { ids = json.to_array(copied) }, "notifications-" .. require("internal.tids").create())
+    if marked ~= 200 then
+      log.warn("notifications were stored but not marked copied", { count = #copied, status = marked })
+    end
+  end
+  if added then
+    stored = preferences.stored_notifications(ctx, uri)
+    if not stored then return nil, failure("Upstream", "Your notifications could not be read.") end
+  end
+
+  local oldest = clock.to_iso8601(clock.now() - preferences.KEEP_DAYS * 86400000)
+  local kept = {}
+  for i, n in ipairs(stored) do
+    if i > preferences.KEEP or n.record.createdAt < oldest then
+      pcall(function()
+        return space:delete_record({ collection = preferences.NOTIFICATION, rkey = n.id })
+      end)
+    else
+      kept[#kept + 1] = n
+    end
+  end
+  return kept
 end
 
 --- Sign-in's part (actor.syncAccount): make sure the space exists, and

@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "procedure",
-      "description": "Give up one of the caller's deleted instances' 7-day grace period: it is purged at once, stops counting toward the instance limit, and can no longer be restored. Customers only.",
+      "description": "Give up one of the caller's deleted instances' 7-day grace period: it is purged at once, frees its disk, and can no longer be restored. Customers only.",
       "input": {
         "encoding": "application/json",
         "schema": {
