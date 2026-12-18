@@ -12,7 +12,10 @@
 -- no sign-in since it was made), they are read from the provisioner as they
 -- are and none is read.
 --
--- Customers and staff only, either gate admitting; each fails closed.
+-- Any signed-in account: customers, staff, and project and organization
+-- members alike. The provisioner answers for the caller alone, by the DID
+-- HappyView authenticated (X-Actor-Did), so nobody reaches another account's
+-- notifications, and an account it has none for gets none.
 
 -- @prelude gate, validate, provisioner, preferences
 
@@ -41,10 +44,6 @@ function handle(input, ctx)
     return failure("InvalidRequest", "cursor is not one this endpoint gave out.")
   end
   local unread_only = input.unreadOnly == true or input.unreadOnly == "true"
-  if gate_customer(ctx) ~= nil and gate_admin(ctx) ~= nil then
-    return failure("Forbidden", "Only customers and staff have notifications.")
-  end
-
   local status, pending = provisioner(ctx, "GET", "/v1/account/notifications/pending")
   if status ~= 200 or type(pending) ~= "table" then
     return provisioner_failure(status, pending)
