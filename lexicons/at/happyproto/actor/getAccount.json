@@ -173,6 +173,11 @@
         "slug": {
           "type": "string"
         },
+        "ownerDid": {
+          "type": "string",
+          "format": "did",
+          "description": "The group that owns it, or, before the move into personal groups, its person."
+        },
         "deletedAt": {
           "type": "string",
           "format": "datetime"

@@ -646,6 +646,7 @@ function accountBody(actor: string): Json {
     deleted_instances: inGrace(actor).map((t) => ({
       id: t.id,
       slug: t.slug,
+      owner_did: t.owner_did,
       deleted_at: t.deleted_at,
       purge_after: t.purge_after,
     })),

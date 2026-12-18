@@ -43,7 +43,13 @@ function handle(input, ctx)
     for _, d in ipairs(body.deleted_instances) do
       if type(d) == "table" and type(d.id) == "string" and type(d.slug) == "string"
         and type(d.deleted_at) == "string" and type(d.purge_after) == "string" then
-        deleted[#deleted + 1] = { id = d.id, slug = d.slug, deletedAt = d.deleted_at, purgeAfter = d.purge_after }
+        deleted[#deleted + 1] = {
+          id = d.id,
+          slug = d.slug,
+          ownerDid = type(d.owner_did) == "string" and d.owner_did or nil,
+          deletedAt = d.deleted_at,
+          purgeAfter = d.purge_after,
+        }
       end
     end
   end

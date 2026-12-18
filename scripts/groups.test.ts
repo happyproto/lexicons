@@ -48,6 +48,7 @@ const CUSTOMERS = `at://${HP}/space/at.happyproto.customers/main`;
 const ADMINS = `at://${HP}/space/at.happyproto.admin/main`;
 const KEY = "4f0c2e3a-1b2c-4d5e-8f90-123456789abc";
 const ID = "11111111-1111-4111-8111-111111111111";
+const GONE = "22222222-2222-4222-8222-222222222222";
 const GROUP = "did:plc:group";
 const TERMS = `{ termsVersion = "2026-12", textVersion = "1", text = "The terms." }`;
 const ENV = `{ HAPPYPROTO_DID = "${HP}", PROVISIONER_URL = "http://provisioner:8080/", PROVISIONER_TOKEN = "tok" }`;
@@ -174,7 +175,9 @@ const card = (member: boolean, asked: boolean, roles: string) => `{
   join_policy = "approval", join_policy_warned = false, default_roles = {}, terms_accepted = true,
   roles = { ${roles} }, member = ${member}, asked = ${asked},
   members = { { did = "did:plc:alice", roles = { ${roles} }, confirmed = true } },
-  projects = { { id = "${ID}", slug = "app", public_url = "https://app.hpy.at", observed_state = "running" } } }`;
+  projects = { { id = "${ID}", slug = "app", public_url = "https://app.hpy.at", observed_state = "running" } },
+  deleted_projects = { { id = "${GONE}", slug = "old-app", owner_did = "${GROUP}", deleted_at = "2026-12-17T00:00:00Z",
+    purge_after = "2026-12-24T00:00:00Z" } } }`;
 const G = encodeURIComponent(GROUP);
 
 describe("group methods", () => {
@@ -199,6 +202,9 @@ describe("group methods", () => {
     expect(out.group).toMatchObject({ did: GROUP, roles: ["admin"], termsAccepted: true });
     expect(out.group.members).toEqual([{ did: "did:plc:alice", roles: ["admin"], confirmed: true }]);
     expect(out.group.projects).toEqual([{ id: ID, slug: "app", url: "https://app.hpy.at", state: "running" }]);
+    expect(out.group.deletedProjects).toEqual([
+      { id: GONE, slug: "old-app", deletedAt: "2026-12-17T00:00:00Z", purgeAfter: "2026-12-24T00:00:00Z" },
+    ]);
     const staff = run("group/get", `{ did = "${GROUP}" }`, { [`/v1/groups/${G}`]: { status: 200, body: card(false, false, "") } });
     expect(staff.out.error).toBe("NotFound");
   });

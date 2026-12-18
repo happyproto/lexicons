@@ -1,7 +1,8 @@
 -- at.happyproto.group.get
 --
 -- A group the caller is in, or started connecting: its card, and for its
--- members, its roster and its projects. A Request still waiting names who asked and when; its message is for
+-- members, its roster, its projects, and its deleted projects still in their
+-- grace period. A Request still waiting names who asked and when; its message is for
 -- the group's admins and the requester. Anyone else's is NotFound, staff's
 -- too.
 
@@ -17,7 +18,7 @@ function handle(input, ctx)
   local g, missing = groups.visible(ctx, input.did)
   if not g then return missing end
   local function opt(v) return type(v) == "string" and v or nil end
-  local members, projects
+  local members, projects, deleted
   if g.member == true and type(g.members) == "table" then
     members = {}
     for _, m in ipairs(g.members) do
@@ -30,6 +31,13 @@ function handle(input, ctx)
     projects = {}
     for _, p in ipairs(type(g.projects) == "table" and g.projects or {}) do
       projects[#projects + 1] = { id = p.id, slug = p.slug, url = p.public_url, state = p.observed_state }
+    end
+    deleted = {}
+    for _, d in ipairs(type(g.deleted_projects) == "table" and g.deleted_projects or {}) do
+      if type(d) == "table" and type(d.id) == "string" and type(d.slug) == "string"
+        and type(d.deleted_at) == "string" and type(d.purge_after) == "string" then
+        deleted[#deleted + 1] = { id = d.id, slug = d.slug, deletedAt = d.deleted_at, purgeAfter = d.purge_after }
+      end
     end
   end
   local request
@@ -59,6 +67,7 @@ function handle(input, ctx)
       roles = json.to_array(type(g.roles) == "table" and g.roles or {}),
       members = members and json.to_array(members) or nil,
       projects = projects and json.to_array(projects) or nil,
+      deletedProjects = deleted and json.to_array(deleted) or nil,
       request = request,
     },
   }
