@@ -346,6 +346,20 @@ describe("actor.getAccount", () => {
     expect(odd.out.billing.hold).toBeUndefined();
   });
 
+  it("names the group that owns each deleted project", () => {
+    const { out } = run(
+      "actor/getAccount",
+      "{}",
+      account(`, deleted_instance_count = 2, deleted_instances = {
+        { id = "t-1", slug = "gone", owner_did = "did:plc:personal", deleted_at = "2026-12-17T00:00:00Z", purge_after = "2026-12-24T00:00:00Z" },
+        { id = "t-2", slug = "older", deleted_at = "2026-12-16T00:00:00Z", purge_after = "2026-12-23T00:00:00Z" } }`),
+    );
+    expect(out.deletedInstances).toEqual([
+      { id: "t-1", slug: "gone", ownerDid: "did:plc:personal", deletedAt: "2026-12-17T00:00:00Z", purgeAfter: "2026-12-24T00:00:00Z" },
+      { id: "t-2", slug: "older", deletedAt: "2026-12-16T00:00:00Z", purgeAfter: "2026-12-23T00:00:00Z" },
+    ]);
+  });
+
   it("leaves a staff unclamp wait out, and names a trial wait", () => {
     const wait = (kind: string) =>
       run("actor/getAccount", "{}", account(`, capacity_wait = { plan = "pro", queued_at = "2026-12-08T00:00:00Z", kind = "${kind}" }`)).out

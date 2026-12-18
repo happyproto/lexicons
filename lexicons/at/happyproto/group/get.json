@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "query",
-      "description": "A group the caller is in or started connecting: its card, and for its members, its roster and projects. Customers only.",
+      "description": "A group the caller is in or started connecting: its card, and for its members, its roster, projects, and deleted projects. Customers only.",
       "parameters": {
         "type": "params",
         "required": [
@@ -237,6 +237,14 @@
           },
           "description": "For its members: its live projects."
         },
+        "deletedProjects": {
+          "type": "array",
+          "items": {
+            "type": "ref",
+            "ref": "#deletedProject"
+          },
+          "description": "For its members: its deleted projects still in their grace period, oldest first."
+        },
         "name": {
           "type": "string",
           "description": "The name it was made with in the dashboard. Groups made elsewhere have none."
@@ -289,6 +297,32 @@
         },
         "state": {
           "type": "string"
+        }
+      }
+    },
+    "deletedProject": {
+      "type": "object",
+      "required": [
+        "id",
+        "slug",
+        "deletedAt",
+        "purgeAfter"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "slug": {
+          "type": "string"
+        },
+        "deletedAt": {
+          "type": "string",
+          "format": "datetime"
+        },
+        "purgeAfter": {
+          "type": "string",
+          "format": "datetime",
+          "description": "When it is purged unless deleted now; until then it can be restored on request."
         }
       }
     },
