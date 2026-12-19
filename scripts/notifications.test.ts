@@ -45,6 +45,8 @@ __fail = {}
 __store = {}
 __put_fails = false
 __customer = true
+__staff = false
+__actors = {}
 __reply_n = 0
 
 local function respond(status, body)
@@ -56,6 +58,7 @@ end
 
 __reply = function(method, url, opts)
   local path = url:gsub("^http://provisioner", "")
+  __actors[#__actors + 1] = opts.headers["X-Actor-Did"]
   local failing = __fail[method .. " " .. path]
   if failing then return respond(failing[1], { error = failing[2], message = "stubbed" }) end
   if method == "get" and path == "/v1/account" then
@@ -86,6 +89,7 @@ package.preload["happyview.spaces"] = function()
       return {
         access = function(_, did)
           if uri:find("customers", 1, true) and __customer then return "read" end
+          if uri:find("admin", 1, true) and __staff then return "read" end
           return nil
         end,
         records = function(_, q)
@@ -123,7 +127,7 @@ end
 const CTX = `{ caller_did = "did:plc:alice", env = { HAPPYPROTO_DID = "did:plc:hp", PROVISIONER_URL = "http://provisioner", PROVISIONER_TOKEN = "t", HAPPYPROTO_APP = "did:plc:hp#happyproto_app" } }`;
 const KEY = "11111111-2222-3333-4444-555555555555";
 
-type Run = { out: any; calls: any[]; store: any; delivered: Record<string, boolean> };
+type Run = { out: any; calls: any[]; store: any; delivered: Record<string, boolean>; actors: string[] };
 const asList = (x: unknown) => (Array.isArray(x) ? x : x && typeof x === "object" && Object.keys(x).length === 0 ? [] : x);
 
 function run(script: string, input: string, setup = ""): Run {
@@ -140,7 +144,7 @@ function run(script: string, input: string, setup = ""): Run {
     SCRIPTS[script],
     setup,
     `local __out = handle(${input}, ${CTX})`,
-    "io.write(__encode({ out = __out, calls = __calls, store = __store, delivered = __delivered }))",
+    "io.write(__encode({ out = __out, calls = __calls, store = __store, delivered = __delivered, actors = __actors }))",
   ].join("\n\n");
   const result = Bun.spawnSync([lua!, "-"], { stdin: new TextEncoder().encode(source) });
   if (result.exitCode !== 0) {
@@ -152,6 +156,7 @@ function run(script: string, input: string, setup = ""): Run {
     calls: asList(parsed.calls) as any[],
     store: parsed.store ?? {},
     delivered: asList(parsed.delivered) as any,
+    actors: asList(parsed.actors) as string[],
   };
 }
 
@@ -297,9 +302,48 @@ describe("listNotifications", () => {
     expect(delivered).toEqual([]);
   });
 
-  it("refuses a bad limit, and anyone who is neither customer nor staff", () => {
+  it("refuses a bad limit", () => {
     expect(run("listNotifications", "{ limit = 51 }").out.error).toBe("InvalidRequest");
-    expect(run("listNotifications", "{}", "__customer = false").out.error).toBe("Forbidden");
+  });
+});
+
+describe("notifications for every signed-in account (Trezy, Dec 18)", () => {
+  const one = pending("o-1", "2026-12-16T10:00:00.000Z");
+  const who = {
+    customer: "__customer = true",
+    staff: "__customer = false; __staff = true",
+    member: "__customer = false",
+  };
+
+  for (const [name, setup] of Object.entries(who)) {
+    it(`a ${name} reads and marks their own`, () => {
+      const listed = run("listNotifications", "{}", [setup, one].join("\n"));
+      expect(listed.out.notifications.map((n: any) => n.id)).toEqual(["o-1"]);
+      expect(listed.out.unreadCount).toBe(1);
+      const marked = run("markNotificationsRead", `{ ids = { "o-1" }, idempotencyKey = "${KEY}" }`, [setup, one, stored("o-1", "2026-12-16T10:00:00.000Z")].join("\n"));
+      expect(marked.out).toEqual({ unreadCount: 0 });
+    });
+  }
+
+  it("a member with no account at the provisioner gets an empty list, not an error", () => {
+    const { out } = run("listNotifications", "{}", [who.member, "__space = nil"].join("\n"));
+    expect(asList(out.notifications)).toEqual([]);
+    expect(out.unreadCount).toBe(0);
+    const marked = run("markNotificationsRead", `{ all = true, idempotencyKey = "${KEY}" }`, [who.member, "__space = nil"].join("\n"));
+    expect(marked.out).toEqual({ unreadCount: 0 });
+  });
+
+  it("asks the provisioner only as the signed-in caller, whatever the input names", () => {
+    const listed = run("listNotifications", `{ did = "did:plc:bob", actor = "did:plc:bob" }`, [who.member, one].join("\n"));
+    expect(listed.actors.length).toBeGreaterThan(0);
+    expect(new Set(listed.actors)).toEqual(new Set(["did:plc:alice"]));
+    const marked = run("markNotificationsRead", `{ all = true, did = "did:plc:bob", idempotencyKey = "${KEY}" }`, [who.member, "__space = nil", one].join("\n"));
+    expect(new Set(marked.actors)).toEqual(new Set(["did:plc:alice"]));
+  });
+
+  it("still needs a signed-in caller", () => {
+    const source = SCRIPTS.listNotifications!;
+    expect(source).toContain('failure("AuthRequired"');
   });
 });
 

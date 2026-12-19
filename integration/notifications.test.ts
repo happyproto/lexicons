@@ -7,7 +7,7 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import { provisioner } from "./fakes";
 import { sessionHeaders } from "./session";
 import { HAPPYVIEW_URL, stack, type Account, type Stack } from "./setup";
-import { fails, ok } from "./xrpc";
+import { ok } from "./xrpc";
 
 const actor = (name: string) => `at.happyproto.actor.${name}`;
 const TYPE = "at.happyproto.preferences";
@@ -109,10 +109,33 @@ describe("notifications", () => {
     expect((await ok(actor("listNotifications"), "customer")).unreadCount).toBe(0);
   });
 
-  test("anyone who is neither a customer nor staff is refused before anything is sent", async () => {
+  test("a member who is neither customer nor staff reads and marks their own, and only their own", async () => {
     await provisioner.reset();
-    await fails(actor("listNotifications"), "outsider", "Forbidden");
-    await fails(actor("markNotificationsRead"), "outsider", "Forbidden", { input: { all: true, ...key() } });
-    expect(await provisioner.requests()).toEqual([]);
+    await provisioner.state({
+      notifications: {
+        [s.accounts.outsider.did]: [notification("o-member", "2026-12-16T10:00:00.000Z")],
+        [s.accounts.customer.did]: [notification("o-customer", "2026-12-16T11:00:00.000Z")],
+      },
+    });
+    const listed = await ok(actor("listNotifications"), "outsider");
+    expect(listed.notifications.map((n: any) => n.id)).toEqual(["o-member"]);
+    expect(await ok(actor("markNotificationsRead"), "outsider", { input: { all: true, ...key() } })).toEqual({ unreadCount: 0 });
+    const actors = new Set((await provisioner.requests()).map((r) => r.headers["x-actor-did"]));
+    expect(actors).toEqual(new Set([s.accounts.outsider.did]));
+  });
+
+  test("with nothing at the provisioner, a member gets an empty list", async () => {
+    await provisioner.reset();
+    const listed = await ok(actor("listNotifications"), "outsider");
+    expect(listed).toEqual({ notifications: [], unreadCount: 0 });
+  });
+
+  test("staff read their own", async () => {
+    await provisioner.reset();
+    await provisioner.state({
+      notifications: { [s.accounts.staff.did]: [notification("o-staff", "2026-12-16T10:00:00.000Z")] },
+    });
+    const listed = await ok(actor("listNotifications"), "staff");
+    expect(listed.notifications.map((n: any) => n.id)).toEqual(["o-staff"]);
   });
 });
