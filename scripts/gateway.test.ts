@@ -991,3 +991,32 @@ put("${hpAt("software.release.channel", "lua:latest")}", "bafylatest", { project
   });
 });
 
+
+describe("a caller whose account moved to another PDS", () => {
+  const MOVED =
+    "runtime error: happyview-record.create: Plugin returned error: ACCOUNT_MOVED - the account moved to another PDS; sign in again";
+  const cases: [string, string, string, string][] = [
+    ["putProject", PUT_PROJECT, PROJECT_INPUT(), "site.standard.publication"],
+    ["publishRelease", PUBLISH, RELEASE("", artifact(`license = "Apache-2.0",`)), "software.release.manifest"],
+    ["promoteRelease", PROMOTE, PROMOTE_INPUT(), "software.release.version"],
+    ["putStatus", PUT_STATUS, `{ subject = "${VERSION_URI}", status = "endOfSupport" }`, "software.release.status"],
+  ];
+  for (const [name, script, input, collection] of cases) {
+    it(`${name}: answers AccountMoved rather than Upstream, and writes nothing after it`, () => {
+      const r = call(script, input, { setup: `__fail["${collection}"] = "${MOVED}"` });
+      expect(r.out.error).toBe("AccountMoved");
+      expect(r.out.message).toContain("sign in again");
+      expect(writes(r.calls).map((c) => c.collection)).toEqual([collection]);
+      expect(JSON.stringify(logs(r.calls))).toContain("ACCOUNT_MOVED");
+    });
+  }
+
+  it("keeps Upstream when ACCOUNT_MOVED is only part of the PDS's message", () => {
+    const upstream =
+      "runtime error: happyview-record.create: Plugin returned error: UPSTREAM - rejected: ACCOUNT_MOVED";
+    const r = call(PUT_STATUS, `{ subject = "${VERSION_URI}", status = "endOfSupport" }`, {
+      setup: `__fail["software.release.status"] = "${upstream}"`,
+    });
+    expect(r.out.error).toBe("Upstream");
+  });
+});

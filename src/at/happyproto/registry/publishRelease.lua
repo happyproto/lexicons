@@ -126,7 +126,7 @@ function handle(input, ctx)
     log.warn("registry: publishRelease could not write the " .. what, {
       did = caller, name = name, version = version, error = err,
     })
-    return failure(
+    return release.moved_failure(err) or failure(
       "Upstream",
       "the " .. what .. " could not be written to your repo; what was written before it stays, and the same call can be made again"
     )

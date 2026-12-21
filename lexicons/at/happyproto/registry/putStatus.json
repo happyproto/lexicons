@@ -105,6 +105,10 @@
           "description": "A record could not be written to the caller's repo. Records written before the failure stay, and the same call can be made again."
         },
         {
+          "name": "AccountMoved",
+          "description": "The caller's account moved to another PDS after they signed in, so their session cannot write to their repo. The same call fails until they sign in again."
+        },
+        {
           "name": "SubjectNotFound",
           "description": "The subject, or the status named in withdraws, is not an indexed record of the caller's."
         },

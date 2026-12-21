@@ -89,7 +89,7 @@ function handle(input, ctx)
   }, {})
   if not written then
     log.warn("registry: putStatus could not write the status", { did = caller, subject = subject, error = err })
-    return failure("Upstream", "the status could not be written to your repo; the same call can be made again")
+    return release.moved_failure(err) or failure("Upstream", "the status could not be written to your repo; the same call can be made again")
   end
   return written
 end
