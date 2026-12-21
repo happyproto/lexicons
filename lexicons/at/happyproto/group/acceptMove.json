@@ -164,6 +164,10 @@
           "description": "The project is on a trial. It moves only once it's subscribed."
         },
         {
+          "name": "PastDue",
+          "description": "The project's payment is overdue. It moves to another account only once it's paid."
+        },
+        {
           "name": "BillingClosed",
           "description": "The billing of the group's account was closed."
         },

@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "procedure",
-      "description": "Move a project to another group, or ask that group's admins to take it. It moves at once when the caller is an admin of both and nothing carries over: both groups have the same payer, or no subscription bills it. Otherwise it waits for an admin of the new group (group.acceptMove), for up to 14 days. A project on a trial does neither until it's subscribed (TrialProject). Customers only.",
+      "description": "Move a project to another group, or ask that group's admins to take it. It moves at once when the caller is an admin of both and nothing carries over: both groups have the same payer, or no subscription bills it and the new group's account wouldn't. Otherwise it waits for an admin of the new group (group.acceptMove), for up to 14 days. A project on a trial does neither until it's subscribed (TrialProject), and one whose payment is overdue doesn't move to another account (PastDue). Customers only.",
       "input": {
         "encoding": "application/json",
         "schema": {
@@ -171,6 +171,10 @@
         {
           "name": "TrialProject",
           "description": "The project is on a trial. It moves only once it's subscribed."
+        },
+        {
+          "name": "PastDue",
+          "description": "The project's payment is overdue. It moves to another account only once it's paid."
         },
         {
           "name": "BillingClosed",

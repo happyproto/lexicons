@@ -51,6 +51,7 @@ const CUSTOMERS = `at://${HP}/space/at.happyproto.customers/main`;
 const ADMINS = `at://${HP}/space/at.happyproto.admin/main`;
 const KEY = "4f0c2e3a-1b2c-4d5e-8f90-123456789abc";
 const ID = "11111111-1111-4111-8111-111111111111";
+const GONE = "22222222-2222-4222-8222-222222222222";
 const GROUP = "did:plc:group";
 const TERMS = `{ termsVersion = "2026-12", textVersion = "1", text = "The terms." }`;
 const ENV = `{ HAPPYPROTO_DID = "${HP}", PROVISIONER_URL = "http://provisioner:8080/", PROVISIONER_TOKEN = "tok" }`;
@@ -180,7 +181,9 @@ const card = (member: boolean, asked: boolean, roles: string) => `{
   projects = { { id = "${ID}", slug = "app", public_url = "https://app.hpy.at", observed_state = "running" } },
   move_requests = { { id = "${ID}", slug = "app", from = "did:plc:other", from_name = "Other",
     requested_by = "did:plc:bob", requested_at = "2026-12-16T00:00:00Z", expires_at = "2026-12-30T00:00:00Z" } },
-  needs_billing = { { id = "${ID}", slug = "app", moved_at = "2026-12-16T00:00:00Z", subscribe_by = "2026-12-23T00:00:00Z" } } }`;
+  needs_billing = { { id = "${ID}", slug = "app", moved_at = "2026-12-16T00:00:00Z", subscribe_by = "2026-12-23T00:00:00Z" } },
+  deleted_projects = { { id = "${GONE}", slug = "old-app", owner_did = "${GROUP}", deleted_at = "2026-12-17T00:00:00Z",
+    purge_after = "2026-12-24T00:00:00Z" } } }`;
 const G = encodeURIComponent(GROUP);
 
 describe("group methods", () => {
@@ -229,6 +232,9 @@ describe("group methods", () => {
     ]);
     expect(out.group.needsBilling).toEqual([
       { id: ID, slug: "app", movedAt: "2026-12-16T00:00:00Z", subscribeBy: "2026-12-23T00:00:00Z" },
+    ]);
+    expect(out.group.deletedProjects).toEqual([
+      { id: GONE, slug: "old-app", deletedAt: "2026-12-17T00:00:00Z", purgeAfter: "2026-12-24T00:00:00Z" },
     ]);
     const staff = run("group/get", `{ did = "${GROUP}" }`, { [`/v1/groups/${G}`]: { status: 200, body: card(false, false, "") } });
     expect(staff.out.error).toBe("NotFound");
@@ -367,7 +373,7 @@ describe("moves, cards, and a group's billing (HAP-704, HAP-706)", () => {
       [`get /v1/tenants/${ID}`]: { status: 200, body: tenant(GROUP, "member", '"deployer"') },
     });
     expect(notHere.out.error).toBe("InsufficientRole");
-    for (const code of ["SameGroup", "ProjectChanged", "TrialProject", "BillingClosed"]) {
+    for (const code of ["SameGroup", "ProjectChanged", "TrialProject", "PastDue", "BillingClosed"]) {
       const { out } = run("server/moveInstance", MOVE, {
         [`get /v1/tenants/${ID}`]: { status: 200, body: tenant(GROUP, "owner", '"admin"') },
         [`get /v1/groups/${O}`]: { status: 200, body: otherCard('"admin"') },
@@ -390,7 +396,7 @@ describe("moves, cards, and a group's billing (HAP-704, HAP-706)", () => {
     });
     expect(billing.out.error).toBe("InsufficientRole");
     expect(posted(billing.calls)).toBeUndefined();
-    for (const code of ["ProjectChanged", "TrialProject", "BillingClosed", "BillingUnavailable"]) {
+    for (const code of ["ProjectChanged", "TrialProject", "PastDue", "BillingClosed", "BillingUnavailable"]) {
       const { out } = run("group/acceptMove", args, {
         [`get /v1/groups/${O}`]: { status: 200, body: otherCard('"admin"') },
         [answer("accept")]: { status: 409, body: `{ error = "${code}" }` },

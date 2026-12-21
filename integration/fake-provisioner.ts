@@ -15,8 +15,10 @@
  * Control routes, all under /__:
  *   POST /__state    seed { tenants?, groups?, operations?, plans?, hosts?, staff?, instanceLimit?,
  *                    entitlementMode?, invites?, accountTerms?, accountTermsAt?, termsPrevious?,
- *                    maintenanceUnsubscribed? }. maintenanceUnsubscribed lists
- *                    the DIDs that used a notice's one-click unsubscribe. accountTerms maps a DID to
+ *                    maintenanceUnsubscribed?, notifications? }. maintenanceUnsubscribed lists
+ *                    the DIDs that used a notice's one-click unsubscribe. notifications maps a DID
+ *                    to what GET /v1/account/notifications/pending answers it, until marked copied.
+ *                    accountTerms maps a DID to
  *                    the terms version its account accepted at sign-in, and accountTermsAt to when. termsPrevious is
  *                    {version, until} (TERMS_PREVIOUS_VERSION and TERMS_PREVIOUS_UNTIL): an
  *                    account on that version still counts as accepted before until, and is
@@ -108,6 +110,10 @@ function fresh() {
     emailProofs: {} as Record<string, string[]>,
     /** DIDs that used a notice's one-click unsubscribe (HAP-463 phase 2). */
     maintenanceUnsubscribed: [] as string[],
+    /** DID -> its notifications as GET /v1/account/notifications/pending words them. */
+    notifications: {} as Record<string, Json[]>,
+    /** DID -> the notification ids marked copied. */
+    notificationsDelivered: {} as Record<string, string[]>,
     /** Links sent: `{did, email, token, used}`, oldest first. */
     emailLinks: [] as Json[],
     /** DID -> the terms version its account last accepted at sign-in. */
@@ -626,7 +632,6 @@ function accountBody(actor: string): Json {
   const recorded = state.accountEmails[actor] ?? {};
   return {
     instance_count: count,
-    instance_limit: state.instanceLimit,
     email: recorded.email ?? null,
     email_confirmed: recorded.email_confirmed ?? null,
     email_seen_at: recorded.email_seen_at ?? null,
@@ -641,6 +646,7 @@ function accountBody(actor: string): Json {
     deleted_instances: inGrace(actor).map((t) => ({
       id: t.id,
       slug: t.slug,
+      owner_did: t.owner_did,
       deleted_at: t.deleted_at,
       purge_after: t.purge_after,
     })),
@@ -937,6 +943,24 @@ async function route(req: Request, url: URL, actor: string, body: Json): Promise
     }
     state.preferencesSpaces[actor] = uri;
     return reply(200, { preferences_space: uri });
+  }
+  // The dashboard's notifications: those not yet marked copied, oldest first.
+  if (resource === "account" && parts[2] === "notifications" && parts.length === 4) {
+    const delivered = state.notificationsDelivered[actor] ?? [];
+    if (parts[3] === "pending" && req.method === "GET") {
+      return reply(200, {
+        notifications: (state.notifications[actor] ?? []).filter((n: Json) => !delivered.includes(n.id)),
+        preferences_space: state.preferencesSpaces[actor] ?? null,
+      });
+    }
+    if (parts[3] === "delivered" && req.method === "POST") {
+      const ids: unknown[] = Array.isArray(body?.ids) ? body.ids : [];
+      if (ids.length < 1 || ids.length > 100) return error(400, "InvalidIds", "ids must name 1 to 100 notifications");
+      const mine = new Set((state.notifications[actor] ?? []).map((n: Json) => n.id));
+      const marked = ids.filter((id): id is string => typeof id === "string" && mine.has(id) && !delivered.includes(id));
+      state.notificationsDelivered[actor] = [...delivered, ...marked];
+      return reply(200, { delivered: marked.length });
+    }
   }
   // DELETE /v1/account/maintenance-unsubscribe: clears the caller's one-click
   // unsubscribe; the same answer when there is none.

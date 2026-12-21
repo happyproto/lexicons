@@ -1,0 +1,86 @@
+{
+  "lexicon": 1,
+  "id": "at.happyproto.preferences.notification",
+  "defs": {
+    "main": {
+      "type": "record",
+      "description": "One of an account's notifications from HappyProto, in the account's at.happyproto.preferences/self space at the rkey HappyProto gave it, written only as its owner. Kept in that space, never in a public repo: HappyProto drops any such record published to one.",
+      "key": "any",
+      "record": {
+        "type": "object",
+        "required": [
+          "kind",
+          "title",
+          "createdAt"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "knownValues": [
+              "capacity_available",
+              "closed_beta_reminder",
+              "billing_hold",
+              "trial_capped",
+              "ingest_stopped",
+              "maintenance",
+              "move_requested",
+              "move_accepted",
+              "move_declined",
+              "move_needs_billing"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "project": {
+            "type": "ref",
+            "ref": "#project"
+          },
+          "group": {
+            "type": "string",
+            "format": "did"
+          },
+          "link": {
+            "type": "string",
+            "maxLength": 512,
+            "description": "A dashboard path, starting with /."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime"
+          },
+          "copiedAt": {
+            "type": "string",
+            "format": "datetime",
+            "description": "When HappyProto copied it into the space. The read state's seenAt is compared with this."
+          },
+          "readAt": {
+            "type": "string",
+            "format": "datetime",
+            "description": "When its owner marked it read."
+          }
+        }
+      }
+    },
+    "project": {
+      "type": "object",
+      "required": [
+        "slug"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The project's id."
+        },
+        "slug": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

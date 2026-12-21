@@ -50,7 +50,7 @@ describe("deleted instances in their grace period", () => {
     const account = await ok("at.happyproto.actor.getAccount", "customer");
     expect(account.deletedInstanceCount).toBe(1);
     expect(account.deletedInstances).toEqual([
-      { id: GONE, slug: "cust-gone", deletedAt: "2026-12-07T15:00:00Z", purgeAfter: later },
+      { id: GONE, slug: "cust-gone", ownerDid: s.accounts.customer.did, deletedAt: "2026-12-07T15:00:00Z", purgeAfter: later },
     ]);
     expect(
       await ok("at.happyproto.server.deleteInstanceNow", "customer", {

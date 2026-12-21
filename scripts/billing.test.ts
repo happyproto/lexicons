@@ -31,6 +31,8 @@ for (const name of [
   "billing/subscribeProject",
   "billing/recoverProject",
   "billing/cancelReservation",
+  "billing/getProjectOverage",
+  "billing/setProjectOverage",
   "actor/getAccount",
   "server/createInstance",
   "server/startInstance",
@@ -328,7 +330,7 @@ describe("billing.createPortalSession", () => {
 
 describe("actor.getAccount", () => {
   const account = (extra: string) => ({
-    "/v1/account": { status: 200, body: `{ instance_count = 1, instance_limit = 3${extra} }` },
+    "/v1/account": { status: 200, body: `{ instance_count = 1${extra} }` },
   });
 
   it("carries the account's billing and whether the trial pool is full", () => {
@@ -342,6 +344,20 @@ describe("actor.getAccount", () => {
     expect(held.out.billing.hold).toEqual({ reason: "trial_paused", at: "2026-12-21T15:00:00Z" });
     const odd = run("actor/getAccount", "{}", account(`, billing = { status = "paused", hold = { reason = "other" } }`));
     expect(odd.out.billing.hold).toBeUndefined();
+  });
+
+  it("names the group that owns each deleted project", () => {
+    const { out } = run(
+      "actor/getAccount",
+      "{}",
+      account(`, deleted_instance_count = 2, deleted_instances = {
+        { id = "t-1", slug = "gone", owner_did = "did:plc:personal", deleted_at = "2026-12-17T00:00:00Z", purge_after = "2026-12-24T00:00:00Z" },
+        { id = "t-2", slug = "older", deleted_at = "2026-12-16T00:00:00Z", purge_after = "2026-12-23T00:00:00Z" } }`),
+    );
+    expect(out.deletedInstances).toEqual([
+      { id: "t-1", slug: "gone", ownerDid: "did:plc:personal", deletedAt: "2026-12-17T00:00:00Z", purgeAfter: "2026-12-24T00:00:00Z" },
+      { id: "t-2", slug: "older", deletedAt: "2026-12-16T00:00:00Z", purgeAfter: "2026-12-23T00:00:00Z" },
+    ]);
   });
 
   it("leaves a staff unclamp wait out, and names a trial wait", () => {
@@ -573,7 +589,7 @@ describe("billing refusals on instance changes", () => {
         {
           "/v1/account": {
             status: 200,
-            body: `{ instance_count = 1, instance_limit = 3, billing = { status = "none", billing_model = "project", projects = {
+            body: `{ instance_count = 1, billing = { status = "none", billing_model = "project", projects = {
               { tenant_id = "${ID}", slug = "my-app", status = "active", plan = "pro", pending_plan = ${pending} } } } }`,
           },
         },
@@ -721,7 +737,7 @@ const OTHER = "22222222-2222-4222-8222-222222222222";
 
 describe("per-project billing on actor.getAccount", () => {
   const account = (extra: string) => ({
-    "/v1/account": { status: 200, body: `{ instance_count = 1, instance_limit = 3${extra} }` },
+    "/v1/account": { status: 200, body: `{ instance_count = 1${extra} }` },
   });
 
   it("carries each project's subscription and each reservation, field by field", () => {
@@ -944,5 +960,170 @@ describe("billing.createPortalSession per project", () => {
         "/v1/billing/portal": { status: 409, body: refusal("ProjectBilling") },
       }).out.error,
     ).toBe("ProjectBilling");
+  });
+});
+
+describe("project overage", () => {
+  const OWNED = { status: 200, body: `{ tenant = { id = "${ID}", owner_did = "did:plc:alice" }, role = "owner" }` };
+  const GROUP = (roles: string) => ({
+    status: 200,
+    body: `{ tenant = { id = "${ID}", owner_did = "did:plc:team" }, role = "member", grant = { roles = { ${roles} } } }`,
+  });
+  const OVERAGE = `{
+    enabled = true, cap_cents = 500, enabled_at = "2026-12-16T20:00:00Z", spent_cents = 120,
+    period = { start = "2026-12-01", ["end"] = "2027-01-01" }, can_enable = true, exempt = false,
+    exempt_until = __null, ingest_stopped = { since = "2026-12-16T21:00:00Z", reason = "spend_cap" },
+    enabled_by = "did:plc:alice",
+  }`;
+  const PUBLIC = {
+    enabled: true,
+    capCents: 500,
+    enabledAt: "2026-12-16T20:00:00Z",
+    spentCents: 120,
+    period: { start: "2026-12-01", end: "2027-01-01" },
+    canEnable: true,
+    exempt: false,
+    ingestStopped: { since: "2026-12-16T21:00:00Z", reason: "spendCap" },
+  };
+
+  it("reads the owner's project, and only the fields the lexicon names", () => {
+    const { out, calls } = run("billing/getProjectOverage", `{ id = "${ID}" }`, {
+      [`/v1/tenants/${ID}`]: OWNED,
+      [`/v1/tenants/${ID}/overage`]: { status: 200, body: OVERAGE },
+    });
+    expect(out).toEqual(PUBLIC);
+    expect(calls.filter((c) => c.fn === "get").map((c) => c.url)).toEqual([
+      `http://provisioner:8080/v1/tenants/${ID}`,
+      `http://provisioner:8080/v1/tenants/${ID}/overage`,
+    ]);
+  });
+
+  it("names each stop reason, and drops one it doesn't know", () => {
+    for (const [reason, named] of [
+      ["allowance_live", "allowanceLive"],
+      ["allowance_backfill", "allowanceBackfill"],
+      ["spend_cap", "spendCap"],
+      ["someday", undefined],
+    ] as const) {
+      const { out } = run("billing/getProjectOverage", `{ id = "${ID}" }`, {
+        [`/v1/tenants/${ID}`]: OWNED,
+        [`/v1/tenants/${ID}/overage`]: {
+          status: 200,
+          body: `{ enabled = false, spent_cents = 0, period = { start = "2026-12-01", ["end"] = "2027-01-01" },
+                   can_enable = true, exempt = false, ingest_stopped = { since = "2026-12-16T21:00:00Z", reason = "${reason}" } }`,
+        },
+      });
+      expect(out.ingestStopped?.reason).toBe(named);
+    }
+  });
+
+  it("refuses another owner's project before asking for its overage", () => {
+    const { out, calls } = run("billing/getProjectOverage", `{ id = "${ID}" }`, {
+      [`/v1/tenants/${ID}`]: { status: 200, body: `{ tenant = { id = "${ID}", owner_did = "did:plc:bob" } }` },
+    });
+    expect(out.error).toBe("NotFound");
+    expect(calls.filter((c) => c.fn === "get").map((c) => c.url)).toEqual([`http://provisioner:8080/v1/tenants/${ID}`]);
+  });
+
+  it("turns overage on with the cap, keyed", () => {
+    const { out, calls } = run(
+      "billing/setProjectOverage",
+      `{ id = "${ID}", enabled = true, capCents = 500, idempotencyKey = "${KEY}" }`,
+      {
+        [`/v1/tenants/${ID}`]: OWNED,
+        [`/v1/tenants/${ID}/overage`]: { status: 200, body: OVERAGE },
+      },
+    );
+    expect(out).toEqual(PUBLIC);
+    const put = calls.find((c) => c.fn === "put");
+    expect(put.url).toBe(`http://provisioner:8080/v1/tenants/${ID}/overage`);
+    expect(bodyOf(put)).toEqual({ enabled: true, cap_cents: 500 });
+    expect(put.opts.headers["Idempotency-Key"]).toBe(KEY);
+  });
+
+  it("turns it off without a cap", () => {
+    const { calls } = run(
+      "billing/setProjectOverage",
+      `{ id = "${ID}", enabled = false, capCents = 500, idempotencyKey = "${KEY}" }`,
+      {
+        [`/v1/tenants/${ID}`]: OWNED,
+        [`/v1/tenants/${ID}/overage`]: { status: 200, body: OVERAGE },
+      },
+    );
+    expect(bodyOf(calls.find((c) => c.fn === "put"))).toEqual({ enabled: false });
+  });
+
+  it("takes a whole-number cap the host hands over as a float", () => {
+    const { calls } = run(
+      "billing/setProjectOverage",
+      `{ id = "${ID}", enabled = true, capCents = 500.0, idempotencyKey = "${KEY}" }`,
+      {
+        [`/v1/tenants/${ID}`]: OWNED,
+        [`/v1/tenants/${ID}/overage`]: { status: 200, body: OVERAGE },
+      },
+    );
+    const put = calls.find((c) => c.fn === "put");
+    expect(put.opts.body).toMatch(/"cap_cents":500[,}]/);
+  });
+
+  it("checks its input before calling the provisioner", () => {
+    for (const [input, code] of [
+      [`{ id = "${ID}", enabled = true, idempotencyKey = "${KEY}" }`, "CapRequired"],
+      [`{ id = "${ID}", enabled = true, capCents = 99, idempotencyKey = "${KEY}" }`, "CapOutOfRange"],
+      [`{ id = "${ID}", enabled = true, capCents = 10000001, idempotencyKey = "${KEY}" }`, "CapOutOfRange"],
+      [`{ id = "${ID}", enabled = true, capCents = 150.5, idempotencyKey = "${KEY}" }`, "CapOutOfRange"],
+      [`{ id = "${ID}", enabled = true, capCents = "500", idempotencyKey = "${KEY}" }`, "CapOutOfRange"],
+      [`{ id = "${ID}", enabled = "yes", capCents = 500, idempotencyKey = "${KEY}" }`, "InvalidRequest"],
+      [`{ id = "../x", enabled = false, idempotencyKey = "${KEY}" }`, "InvalidRequest"],
+      [`{ id = "${ID}", enabled = false }`, "InvalidRequest"],
+    ] as const) {
+      const { out, calls } = run("billing/setProjectOverage", input, { [`/v1/tenants/${ID}`]: OWNED });
+      expect(out.error).toBe(code);
+      expect(calls.filter((c) => c.fn === "put")).toEqual([]);
+    }
+  });
+
+  it("passes the provisioner's refusals through", () => {
+    for (const [status, code] of [
+      [403, "CardRequired"],
+      [403, "BillingHold"],
+      [402, "PaymentRequired"],
+      [400, "CapOutOfRange"],
+      [404, "NotFound"],
+      [403, "AccountSuspended"],
+    ] as const) {
+      const { out } = run(
+        "billing/setProjectOverage",
+        `{ id = "${ID}", enabled = true, capCents = 500, idempotencyKey = "${KEY}" }`,
+        {
+          [`/v1/tenants/${ID}`]: OWNED,
+          [`/v1/tenants/${ID}/overage`]: { status, body: refusal(code) },
+        },
+      );
+      expect(out.error).toBe(code);
+    }
+  });
+
+  it("lets any member of the project's group read it, and only billing members change it", () => {
+    const read = run("billing/getProjectOverage", `{ id = "${ID}" }`, {
+      [`/v1/tenants/${ID}`]: GROUP(`"deployer"`),
+      [`/v1/tenants/${ID}/overage`]: { status: 200, body: OVERAGE },
+    });
+    expect(read.out).toEqual(PUBLIC);
+    const set = (roles: string) =>
+      run(
+        "billing/setProjectOverage",
+        `{ id = "${ID}", enabled = true, capCents = 500, idempotencyKey = "${KEY}" }`,
+        {
+          [`/v1/tenants/${ID}`]: GROUP(roles),
+          [`/v1/tenants/${ID}/overage`]: { status: 200, body: OVERAGE },
+        },
+      );
+    const refused = set(`"deployer"`);
+    expect(refused.out.error).toBe("InsufficientRole");
+    expect(refused.calls.some((c) => c.url?.endsWith("/overage"))).toBe(false);
+    const allowed = set(`"billing"`);
+    expect(allowed.out).toEqual(PUBLIC);
+    expect(allowed.calls.some((c) => c.url?.endsWith("/overage"))).toBe(true);
   });
 });

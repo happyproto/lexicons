@@ -35,6 +35,8 @@ function handle(input, ctx)
       return failure("ProjectChanged", "The project changed while it was being moved. Try again.")
     elseif code == "TrialProject" then
       return failure("TrialProject", "This project is on a trial. It moves once it's subscribed.")
+    elseif code == "PastDue" then
+      return failure("PastDue", "This project's payment is overdue. Pay it before moving the project.")
     elseif code == "BillingClosed" then
       return failure("BillingClosed", "This group's billing was closed.")
     elseif code == "BillingUnavailable" then
