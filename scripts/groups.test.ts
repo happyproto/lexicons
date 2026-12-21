@@ -400,7 +400,7 @@ describe("moves, cards, and a group's billing (HAP-704, HAP-706)", () => {
       expect(outside.out.error).toBe("NotFound");
       expect(posted(outside.calls)).toBeUndefined();
     }
-    for (const code of ["SameGroup", "ProjectChanged", "TrialProject", "PastDue", "BillingClosed"]) {
+    for (const code of ["SameGroup", "ProjectChanged", "TrialProject", "PastDue", "BillingClosed", "GroupDisconnected"]) {
       const { out } = run("server/moveInstance", MOVE, {
         [`get /v1/tenants/${ID}`]: { status: 200, body: tenant(GROUP, "owner", '"admin"') },
         [`get /v1/groups/${O}`]: { status: 200, body: otherCard('"admin"') },
