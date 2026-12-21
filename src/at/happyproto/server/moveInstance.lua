@@ -2,9 +2,8 @@
 --
 -- Move a project to another group (HAP-704). An admin of both moves it at
 -- once when nothing carries over; otherwise it waits for an admin of the new
--- group. One on a trial does neither until it's subscribed. The provisioner
--- passes staff for any group, so a caller short of admin in the new group
--- always asks.
+-- group. One on a trial does neither until it's subscribed. The new group
+-- must be one the caller belongs to; short of admin there, the caller asks.
 
 -- @prelude gate, validate, urlencode, provisioner, groups
 
@@ -22,8 +21,11 @@ function handle(input, ctx)
   end
   local project, missing = owned_tenant(ctx, input.id, "admin")
   if not project then return missing end
-  local g = groups.visible(ctx, input.group)
-  local ask = not (g and groups.admin(g))
+  local g, hidden = groups.visible(ctx, input.group)
+  if not g or g.member ~= true then
+    return hidden or failure("NotFound", "group not found")
+  end
+  local ask = not groups.admin(g)
 
   local id = input.id
   local status, body = provisioner(ctx, "POST", "/v1/tenants/" .. id .. "/group",

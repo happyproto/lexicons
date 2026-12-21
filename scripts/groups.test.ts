@@ -374,7 +374,7 @@ describe("moves, cards, and a group's billing (HAP-704, HAP-706)", () => {
     expect(bodyOf(posted(ok.calls))).toEqual({ group: OTHER, ask: false });
     const asked = run("server/moveInstance", MOVE, {
       [`get /v1/tenants/${ID}`]: { status: 200, body: tenant(GROUP, "owner", '"admin"') },
-      [`get /v1/groups/${O}`]: { status: 404, body: `{ error = "NotFound" }` },
+      [`get /v1/groups/${O}`]: { status: 200, body: otherCard('"member"') },
       [route]: {
         status: 200,
         body: `{ moved = false, move = { to = "${OTHER}", requested_at = "2026-12-16T00:00:00Z", expires_at = "2026-12-30T00:00:00Z" } }`,
@@ -389,6 +389,17 @@ describe("moves, cards, and a group's billing (HAP-704, HAP-706)", () => {
       [`get /v1/tenants/${ID}`]: { status: 200, body: tenant(GROUP, "member", '"deployer"') },
     });
     expect(notHere.out.error).toBe("InsufficientRole");
+    for (const other of [
+      { status: 404, body: `{ error = "NotFound" }` },
+      { status: 200, body: card(false, true, "").replace(`did = "${GROUP}"`, `did = "${OTHER}"`) },
+    ]) {
+      const outside = run("server/moveInstance", MOVE, {
+        [`get /v1/tenants/${ID}`]: { status: 200, body: tenant(GROUP, "owner", '"admin"') },
+        [`get /v1/groups/${O}`]: other,
+      });
+      expect(outside.out.error).toBe("NotFound");
+      expect(posted(outside.calls)).toBeUndefined();
+    }
     for (const code of ["SameGroup", "ProjectChanged", "TrialProject", "PastDue", "BillingClosed"]) {
       const { out } = run("server/moveInstance", MOVE, {
         [`get /v1/tenants/${ID}`]: { status: 200, body: tenant(GROUP, "owner", '"admin"') },
