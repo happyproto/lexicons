@@ -138,6 +138,22 @@ describe("projects in groups", () => {
     expect(staff.out.error).toBe("NotFound");
   });
 
+  it("getInstance shows a group member the move waiting on another group, and the team nothing", () => {
+    const waiting = (roles: string) =>
+      tenant(GROUP, "owner", roles).replace(
+        / }$/,
+        `, move = { to = "did:plc:other", requested_at = "2026-12-21T00:00:00Z", expires_at = "2027-01-04T00:00:00Z" } }`,
+      );
+    const admin = run("server/getInstance", `{ id = "${ID}" }`, {
+      [`/v1/tenants/${ID}`]: { status: 200, body: waiting('"admin", "member"') },
+    });
+    expect(admin.out.instance.move).toEqual({ to: "did:plc:other", requestedAt: "2026-12-21T00:00:00Z", expiresAt: "2027-01-04T00:00:00Z" });
+    const team = run("server/getInstance", `{ id = "${ID}" }`, {
+      [`/v1/tenants/${ID}`]: { status: 200, body: waiting("").replace('role = "owner"', 'role = "member"') },
+    });
+    expect(team.out.instance.move).toBeUndefined();
+  });
+
   it("a start needs deployer, and changes nothing without it", () => {
     const short = run("server/startInstance", `{ id = "${ID}", idempotencyKey = "${KEY}" }`, {
       [`get /v1/tenants/${ID}`]: { status: 200, body: tenant(GROUP, "member", '"billing", "member"') },
