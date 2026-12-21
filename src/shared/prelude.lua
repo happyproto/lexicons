@@ -3793,6 +3793,21 @@ local function caller_write(op, target, body, opts)
   return { uri = written.uri, cid = written.cid }
 end
 
+--- AccountMoved, when a write failed because the caller's account moved to
+--- another PDS after they signed in, or nil. Their session can't follow it,
+--- so the same call keeps failing until they sign in again, where a retry
+--- can fix an Upstream. A field of `release`, not a local of its own, to
+--- keep the main chunk under Lua's limit of 200 locals.
+function release.moved_failure(err)
+  if type(err) == "string" and err:find("ACCOUNT_MOVED", 1, true) then
+    return failure(
+      "AccountMoved",
+      "your account moved to another PDS since you signed in; sign in again, then make the same call"
+    )
+  end
+  return nil
+end
+
 --- The gateway's bound on release notes. The lexicon's is an outer limit;
 --- this is what hpy is told to stay under.
 local MAX_CHANGELOG_BYTES = 20000

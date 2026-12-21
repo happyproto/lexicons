@@ -138,7 +138,7 @@ function handle(input, ctx)
       return failure("InvalidSwap", "the project changed since it was read; read it again")
     end
     log.warn("registry: putProject could not write the " .. what, { did = caller, name = name, error = err })
-    return failure(
+    return release.moved_failure(err) or failure(
       "Upstream",
       "the " .. what .. " could not be written to your repo; what was written before it stays, and the same call can be made again"
     )
