@@ -27,8 +27,11 @@
 --   record keys refuses a put there. Once the sidecar pins the new one, the
 --   old one is deleted.
 -- - A publication created by a call whose sidecar write then fails is
---   deleted, unless the sidecar turns out to pin it after all, as it does
---   when the write timed out after the PDS took it.
+--   deleted once the PDS answers that the sidecar is missing or pins
+--   another. The write may have timed out after the PDS took it, so when
+--   the sidecar can't be read the publication is kept: an unpinned one is
+--   only clutter, where a sidecar pinning a deleted one loses the project's
+--   display name.
 --
 -- Both deletes are best-effort: one that fails leaves the publication behind
 -- and the call answers as it would have.
@@ -79,8 +82,6 @@ local function publication_record(did, name, p)
   }
 end
 
---- Only the fields the sidecar lexicon declares are carried over, so nothing
---- else a client sends ends up in the publisher's repo.
 --- The caller's sidecar as their PDS holds it, `{cid, record}`, else as the
 --- index does, when the PDS can't be read or has none.
 local function current_sidecar(uri)
@@ -97,6 +98,8 @@ local function discard(uri, why)
   end
 end
 
+--- Only the fields the sidecar lexicon declares are carried over, so nothing
+--- else a client sends ends up in the publisher's repo.
 local function sidecar_record(did, name, project, pin)
   return {
     ["$type"] = SIDECAR,
@@ -154,8 +157,10 @@ function handle(input, ctx)
     end
 
     -- Every release must be of the sidecar's type, and the indexer keeps a
-    -- sidecar's first type, so a change could only leave the two apart.
-    local stored_type = sidecar_row and (sidecar_row.record or {}).pluginType
+    -- sidecar's first type, so a change could only leave the two apart. The
+    -- index holds that type; the PDS's sidecar stands in until it has one.
+    local typed = db.get(sidecar_uri) or sidecar_row
+    local stored_type = typed and (typed.record or {}).pluginType
     if stored_type and stored_type ~= input.project.pluginType then
       return failure("InvalidRecord", "pluginType cannot change once published; it is " .. tostring(stored_type))
     end
@@ -199,10 +204,14 @@ function handle(input, ctx)
     sidecar_record(caller, name, input.project, publication), { swap_cid = input.swapCid })
   if not sidecar then
     if not publication_uri then
-      local now = pds_record(sidecar_uri)
+      local now, problem, _, missing = pds_record(sidecar_uri)
       local pin = now and type(now.value) == "table" and now.value.publication
-      if not (type(pin) == "table" and pin.uri == publication.uri) then
+      if missing or (now and not (type(pin) == "table" and pin.uri == publication.uri)) then
         discard(publication.uri, "its sidecar was not written")
+      elseif not now then
+        log.warn("registry: putProject kept a publication whose sidecar could not be read", {
+          uri = publication.uri, error = problem,
+        })
       end
     end
     return refused("plugin sidecar", err)

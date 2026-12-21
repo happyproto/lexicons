@@ -91,9 +91,10 @@ const sidecar = (pluginType = "interpreter") => `{
  * The caller's PDS serves `com.atproto.repo.getRecord` from what was written
  * to it, else from the index. With `__lag` set, writes reach the PDS but not
  * the index, as when the indexer has yet to see them; with `__pds_down`, the
- * PDS answers nothing. `__lost[collection]` makes the next write to that
- * collection land and then raise, as one that timed out after the PDS took
- * it does.
+ * PDS answers 502, or raises with `"raise"`. `__lost[collection]` makes the
+ * next write to that collection land and then raise, as one that timed out
+ * after the PDS took it does, and sets `__pds_down` to `__down_after_lost`.
+ * A record the PDS doesn't hold is answered as RecordNotFound.
  */
 const STUBS = String.raw`
 __indexed = {}
@@ -147,13 +148,15 @@ package.preload["happyview.atproto"] = function()
   return { resolve_service_endpoint = function() return "https://pds.example" end }
 end
 
+__decoded.NOT_FOUND = { error = "RecordNotFound", message = "Could not locate record" }
 __reply = function(method, url)
+  if __pds_down == "raise" then error("connection reset") end
   if __pds_down then return { status = 502, body = "" } end
   local repo, collection, rkey = url:match("getRecord%?repo=([^&]+)&collection=([^&]+)&rkey=([^&]+)$")
   if not repo then return { status = 404, body = "" } end
   local uri = "at://" .. (repo:gsub("%%3A", ":")) .. "/" .. collection .. "/" .. rkey
   local r = held(uri)
-  if not r then return { status = 400, body = "" } end
+  if not r then return { status = 400, body = "NOT_FOUND" } end
   local body = "RECORD " .. uri .. " " .. tostring(r.cid)
   __decoded[body] = { uri = uri, cid = r.cid, value = r.record }
   return { status = 200, body = body }
@@ -201,6 +204,7 @@ package.preload["happyview.record"] = function()
       if __lost[collection] then
         local why = __lost[collection]
         __lost[collection] = nil
+        __pds_down = __down_after_lost or false
         error(why)
       end
       return { uri = uri, cid = cid }
@@ -482,6 +486,27 @@ describe("putProject", () => {
     const second = after(r.calls);
     expect(order(second)[0]).toBe("put site.standard.publication");
     expect(writes(second)[0].uri).toBe(NEW_PUBLICATION_URI);
+  });
+
+  for (const [how, down] of [["answers 500", "true"], ["can't be reached", `"raise"`]] as const) {
+    it(`keeps the publication when the failed sidecar write may have landed and the PDS ${how}`, () => {
+      const r = call(PUT_PROJECT, PROJECT_INPUT(), {
+        setup: NO_PROJECT + `\n__lost["at.happyproto.registry.project"] = "operation timed out"\n__down_after_lost = ${down}`,
+      });
+      expect(r.out.error).toBe("Upstream");
+      expect(deletes(r.calls)).toEqual([]);
+      expect(JSON.stringify(logs(r.calls))).toContain("kept a publication");
+    });
+  }
+
+  it("judges a plugin type change by the index's sidecar, not the PDS's", () => {
+    const r = call(PUT_PROJECT, PROJECT_INPUT(), {
+      setup: `__pds_store["${SIDECAR_URI}"] = { uri = "${SIDECAR_URI}", cid = "bafynewer", record = { pluginType = "interpreter" } }
+__indexed["${SIDECAR_URI}"].record.pluginType = "library"`,
+    });
+    expect(r.out.error).toBe("InvalidRecord");
+    expect(r.out.message).toContain("pluginType");
+    expect(writes(r.calls)).toEqual([]);
   });
 
   it("deletes the publication it created when the sidecar swap is refused", () => {

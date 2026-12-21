@@ -3255,8 +3255,8 @@ local function now_iso()
   return os.date("!%Y-%m-%dT%H:%M:%SZ")
 end
 
---- The body of a GET to a publisher's own PDS, or nil, why, and whether
---- asking again at once could help. The PDS is resolved from the DID
+--- The body of a GET to a publisher's own PDS, or nil, why, whether asking
+--- again at once could help, and the response when the PDS answered one. The PDS is resolved from the DID
 --- document on every call, so a migrated account is followed. This uses
 --- `happyview.http` and not `atproto.blob_download`, which refuses plain-http
 --- and private hosts. The libraries are required here so that scripts which
@@ -3277,22 +3277,31 @@ local function pds_get(did, path)
     return nil, "the PDS could not be reached: " .. tostring(response), true
   end
   if type(response) ~= "table" or response.status ~= 200 then
-    return nil, "the PDS answered " .. tostring(type(response) == "table" and response.status or response), true
+    return nil, "the PDS answered " .. tostring(type(response) == "table" and response.status or response), true,
+      type(response) == "table" and response or nil
   end
   if response.body == nil then return nil, "the PDS answered no body", true end
   return response.body
 end
 
 --- A record as its own repo's PDS serves it, `{uri, cid, value}`, or nil,
---- why, and whether asking again later could help. The registry never
+--- why, whether asking again later could help, and whether the PDS answered
+--- that it has no such record, as against not answering. The registry never
 --- indexes these records, so the CID the PDS answers is the only one there
 --- is to check a strongRef against.
 local function pds_record(uri)
   local did, collection, rkey = parse_uri(uri)
   if not did then return nil, "not a record at-uri: " .. tostring(uri), false end
-  local body, problem, retryable = pds_get(did, "/xrpc/com.atproto.repo.getRecord?repo=" .. url_encode(did)
+  local body, problem, retryable, answered = pds_get(did, "/xrpc/com.atproto.repo.getRecord?repo=" .. url_encode(did)
     .. "&collection=" .. url_encode(collection) .. "&rkey=" .. url_encode(rkey))
-  if body == nil then return nil, problem, retryable end
+  if body == nil then
+    local missing = false
+    if answered and answered.status == 400 and type(answered.body) == "string" then
+      local ok, why = pcall(json.decode, answered.body)
+      missing = ok and type(why) == "table" and why.error == "RecordNotFound"
+    end
+    return nil, problem, retryable, missing
+  end
   if type(body) ~= "string" then return nil, "the PDS answered a record that is not text", true end
   local decoded_ok, decoded = pcall(json.decode, body)
   if not decoded_ok or type(decoded) ~= "table" or type(decoded.cid) ~= "string"

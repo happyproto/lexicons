@@ -174,7 +174,9 @@ Versions and channels written between Oct 27 and Dec 10, 2026 are keyed
 written before Dec 21, 2026 are keyed `<name>`, which their lexicon doesn't
 allow and a PDS that checks record keys refuses. They are still read, and the
 next `putProject` for such a project writes a new publication with a TID key and, once the sidecar
-pins it, deletes the old one. A channel that
+pins it, deletes the old one. Release notes written before then keep naming the deleted
+publication as their `site`: the registry still serves them, but outside the registry they
+lose their link to the project's publication. A channel that
 already has a dot key is moved at that key. Channel records from before the
 published lexicon name the channel only in `channel`; the registry writes both
 `name` and `channel`, and reads either.
@@ -223,7 +225,7 @@ release the registry would skip is refused before it is written.
 
 | Procedure | Writes |
 | --- | --- |
-| `putProject` | the publication, the sidecar pinning it, and the project; afterwards the publication and the sidecar (`swapCid` guards the sidecar). It reads the pin from the caller's PDS, so a call made before the index catches up doesn't create a second publication, and it deletes a publication it created when the sidecar write then fails |
+| `putProject` | the publication, the sidecar pinning it, and the project; afterwards the publication and the sidecar (`swapCid` guards the sidecar). It reads the pin from the caller's PDS, so a call made before the index catches up doesn't create a second publication, and it deletes a publication it created when the PDS answers that the sidecar write didn't land |
 | `publishRelease` | the manifest, the changelog document, the version, and the channel `track` names. Called again after a failure part-way, it reuses what was written and finishes (`resumed`) |
 | `promoteRelease` | a new version on an existing version's manifest, and optionally moves a channel to it |
 | `putStatus` | a status about one of the caller's versions or their project |
