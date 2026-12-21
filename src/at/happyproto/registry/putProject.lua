@@ -9,10 +9,18 @@
 -- whole: the publication first, then the sidecar that pins it, then the
 -- project, which the indexer takes only once its sidecar is there.
 --
--- Every write is a put, which creates a record or replaces it. A call that
--- failed part-way left some of the three behind, and a record the indexer
--- once refused is in the repo but not the index; a create at either's key
--- would fail, where a put takes the key over.
+-- The sidecar and the project are put, which creates a record or replaces
+-- it. A call that failed part-way left some of the three behind, and a
+-- record the indexer once refused is in the repo but not the index; a
+-- create at either's key would fail, where a put takes the key over.
+--
+-- The publication's lexicon keys it by a TID, so a new one is created and
+-- the sidecar pins whatever key its PDS chose. An update puts the one the
+-- sidecar already pins. A publication at the project's name, where the
+-- registry first wrote them, is left behind for a new one with a TID, since
+-- a PDS that checks record keys refuses a put there. A call that fails
+-- after creating a publication leaves it unpinned, and the next call
+-- creates another: neither is ever shown.
 --
 -- On an update, the publication is put before the sidecar because the
 -- sidecar pins the publication's new CID, which exists only once it is
@@ -106,8 +114,12 @@ function handle(input, ctx)
   if caller then
     project_uri = uri_of(caller, PROJECT, name)
     sidecar_uri = uri_of(caller, SIDECAR, name)
-    publication_uri = uri_of(caller, PUBLICATION, name)
     project_row, sidecar_row = db.get(project_uri), db.get(sidecar_uri)
+    local pin = sidecar_row and (sidecar_row.record or {}).publication
+    local pinned_did, collection, rkey = parse_uri(type(pin) == "table" and pin.uri)
+    if pinned_did == caller and collection == PUBLICATION and release.is_tid(rkey) then
+      publication_uri = pin.uri
+    end
 
     -- Every release must be of the sidecar's type, and the indexer keeps a
     -- sidecar's first type, so a change could only leave the two apart.
@@ -146,7 +158,7 @@ function handle(input, ctx)
 
   local created = project_row == nil
 
-  local publication, err = caller_write("put", publication_uri,
+  local publication, err = caller_write(publication_uri and "put" or "create", publication_uri or PUBLICATION,
     publication_record(caller, name, input.publication), {})
   if not publication then return refused("publication", err) end
 

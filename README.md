@@ -163,14 +163,17 @@ them, copies their bytes and serves them to HappyView and hpy.
 | --- | --- | --- |
 | `software.release.project` | `<name>` | the project |
 | `at.happyproto.registry.project` | `<name>` | the sidecar that makes the project a HappyView plugin: its plugin type, keywords, authors, security contacts, and a strongRef to its publication |
-| `site.standard.publication` | `<name>` | display name, description, link and icon |
+| `site.standard.publication` | TID | display name, description, link and icon; the sidecar pins it |
 | `software.release.manifest` | TID | carries exactly one `at.happyproto.plugin.v1` artifact: the `.wasm` package and `manifest.json` as blobs, banner and screenshots, and the plugin's facts |
 | `software.release.version` | `<name>:<version>` | pins a manifest by CID; may link a `site.standard.document` changelog |
 | `software.release.channel` | `<name>:<channel>` | `latest`, `beta` or `alpha` (its `name`), pinning a version by CID |
 | `software.release.status` | TID | a lifecycle event about a version or the project |
 
 Versions and channels written between Oct 27 and Dec 10, 2026 are keyed
-`<name>.<version>` and `<name>.<channel>`, and are still read. A channel that
+`<name>.<version>` and `<name>.<channel>`, and are still read. Publications
+written before Dec 21, 2026 are keyed `<name>`, which their lexicon doesn't
+allow and a PDS that checks record keys refuses. They are still read, and the
+next `putProject` for such a project writes a new publication with a TID key. A channel that
 already has a dot key is moved at that key. Channel records from before the
 published lexicon name the channel only in `channel`; the registry writes both
 `name` and `channel`, and reads either.

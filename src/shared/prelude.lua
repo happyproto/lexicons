@@ -2735,6 +2735,23 @@ local function parse_uri(uri)
   return did, collection, rkey
 end
 
+--- Whether a record key is a TID: 13 base32-sortable characters, the first
+--- of which keeps the top bit clear.
+function release.is_tid(rkey)
+  return type(rkey) == "string" and rkey:match("^[2-7a-j][2-7a-z]+$") ~= nil and #rkey == 13
+end
+
+--- The site.standard.publication a project's live sidecar pins, when it is
+--- one in the project's own repo, else the one at the project's name, where
+--- the registry used to write every publication.
+function release.publication_uri(our_did, did, name)
+  local sidecar = live_sidecar(our_did, did, name)
+  local pin = sidecar and type(sidecar.record) == "table" and sidecar.record.publication
+  local pinned_did, collection = parse_uri(type(pin) == "table" and pin.uri)
+  if pinned_did == did and collection == PUBLICATION then return pin.uri end
+  return uri_of(did, PUBLICATION, name)
+end
+
 --- Semver precedence. Numeric on the core triple; a prerelease sorts below the
 --- same core without one, so `3.0.0-alpha.1` is never newer than `3.0.0`; and
 --- prerelease identifiers compare one by one, numeric ones as numbers and
@@ -3136,9 +3153,11 @@ local RESERVED_NAMES = { happyview = true }
 local MAX_PEOPLE = 20
 
 --- Every rule the `at.happyproto.registry.project` sidecar must meet. It is
---- what makes a project a plugin, so it must point at the project and the
---- publication under its own key in its own repo: one pointing elsewhere
---- would let a publisher dress another project up as theirs.
+--- what makes a project a plugin, so it must point at the project and at a
+--- publication in its own repo: one pointing elsewhere would let a publisher
+--- dress another project up as theirs. The publication is keyed by a TID, as
+--- its lexicon says, or by the project's name, as the registry first wrote
+--- them.
 local function sidecar_problem(r, did, name)
   if type(r) ~= "table" then return "the record has no body" end
   if not is_did(did) or not is_project_name(name) then
@@ -3151,8 +3170,9 @@ local function sidecar_problem(r, did, name)
     return "project must be " .. uri_of(did, PROJECT, name)
   end
   local publication = r.publication
-  if type(publication) ~= "table" or publication.uri ~= uri_of(did, PUBLICATION, name) then
-    return "publication must point at " .. uri_of(did, PUBLICATION, name)
+  local pinned_did, collection, rkey = parse_uri(type(publication) == "table" and publication.uri)
+  if pinned_did ~= did or collection ~= PUBLICATION or not (rkey == name or release.is_tid(rkey)) then
+    return "publication must point at a " .. PUBLICATION .. " of " .. did .. ", keyed by a TID"
   end
   if not is_cid(publication.cid) then
     return "publication.cid is not a CID"
@@ -3347,8 +3367,10 @@ local function fetch_changelog(our_did, did, name, version, uri)
 
   local v = fetched.value
   -- A document of this project's own publication, and no other: anyone's
-  -- document could otherwise be presented as this release's notes.
-  if v.site ~= uri_of(did, PUBLICATION, name) then
+  -- document could otherwise be presented as this release's notes. One
+  -- written before the project's publication moved to a TID key names the
+  -- old one.
+  if v.site ~= release.publication_uri(our_did, did, name) and v.site ~= uri_of(did, PUBLICATION, name) then
     return nil, "the changelog belongs to another publication", false
   end
   local markdown = changelog_markdown(v)
@@ -3805,11 +3827,12 @@ local function changelog_problem(markdown)
 end
 
 --- The site.standard.document a version's release notes are written as,
---- under the project's own publication so the registry will cache it.
-local function changelog_document(did, name, version, display_name, markdown)
+--- under the project's own publication, `site`, so the registry will cache
+--- it.
+local function changelog_document(site, version, display_name, markdown)
   return {
     ["$type"] = DOCUMENT,
-    site = uri_of(did, PUBLICATION, name),
+    site = site,
     path = "/changelog/" .. version,
     title = display_name .. " " .. version,
     publishedAt = now_iso(),

@@ -27,6 +27,12 @@ const at = (did: string, collection: string, rkey: string) => `at://${did}/${col
 const PROJECT_URI = at(DID, "software.release.project", "probe");
 const SIDECAR_URI = at(DID, "at.happyproto.registry.project", "probe");
 const PUBLICATION_URI = at(DID, "site.standard.publication", "probe");
+/** The key the stub's PDS gives a created publication: the first write's. */
+const NEW_PUBLICATION_URI = at(DID, "site.standard.publication", "3kpubaaaaaaaa");
+const TID_PUBLICATION_URI = at(DID, "site.standard.publication", "3kpubaaaaaaaq");
+/** probe's sidecar pinning a publication keyed by a TID, as putProject now writes them. */
+const TID_PINNED = `__indexed["${SIDECAR_URI}"].record.publication = { uri = "${TID_PUBLICATION_URI}", cid = "bafytidpub" }
+put("${TID_PUBLICATION_URI}", "bafytidpub", { ["$type"] = "site.standard.publication", name = "Probe", url = "https://happyproto.at/plugins/${DID}/probe" })`;
 const MANIFEST_URI = at(DID, "software.release.manifest", "3kmanifest");
 const VERSION_URI = at(DID, "software.release.version", "probe.1.0.0");
 const STATUS_URI = at(DID, "software.release.status", "3kstatus");
@@ -129,7 +135,13 @@ package.preload["happyview.record"] = function()
         error(why)
       end
       __writes = __writes + 1
-      if not rkey then rkey = "tid-" .. __writes end
+      -- putProject tells a publication's TID key from the name key the
+      -- registry used to write, so a created one gets a TID-shaped key.
+      if not rkey and collection == "site.standard.publication" then
+        rkey = "3kpubaaaaaaa" .. string.char(96 + __writes)
+      elseif not rkey then
+        rkey = "tid-" .. __writes
+      end
       local uri = "at://" .. __caller .. "/" .. collection .. "/" .. rkey
       if __indexed[uri] or __repo[uri] then error("InvalidRequest: Record already exists") end
       local cid = "bafy" .. collection .. __writes
@@ -296,15 +308,15 @@ describe("common to every gateway procedure", () => {
 });
 
 describe("putProject", () => {
-  it("first writes the publication, then the sidecar pinning it, then the project", () => {
+  it("first creates the publication with a TID key, then the sidecar pinning it, then the project", () => {
     const r = call(PUT_PROJECT, PROJECT_INPUT(), { setup: NO_PROJECT });
     expect(order(r.calls)).toEqual([
-      "put site.standard.publication",
+      "create site.standard.publication",
       "put at.happyproto.registry.project",
       "put software.release.project",
     ]);
     const [publication, sidecar, project] = writes(r.calls);
-    expect(publication.uri).toBe(PUBLICATION_URI);
+    expect(publication.rkey).toBeUndefined();
     expect(publication.body).toEqual({
       $type: "site.standard.publication",
       name: "Probe",
@@ -316,7 +328,7 @@ describe("putProject", () => {
     expect(sidecar.body).toEqual({
       $type: "at.happyproto.registry.project",
       project: PROJECT_URI,
-      publication: { uri: PUBLICATION_URI, cid: r.out.publication.cid },
+      publication: { uri: NEW_PUBLICATION_URI, cid: r.out.publication.cid },
       pluginType: "interpreter",
       keywords: ["lua"],
       authors: [{ name: "Trezy", url: "https://trezy.com" }],
@@ -327,7 +339,7 @@ describe("putProject", () => {
     expect(r.out).toEqual({
       valid: true,
       created: true,
-      publication: { uri: PUBLICATION_URI, cid: "bafysite.standard.publication1" },
+      publication: { uri: NEW_PUBLICATION_URI, cid: "bafysite.standard.publication1" },
       sidecar: { uri: SIDECAR_URI, cid: "bafyat.happyproto.registry.project2" },
       project: { uri: PROJECT_URI, cid: "bafysoftware.release.project3" },
     });
@@ -341,11 +353,13 @@ describe("putProject", () => {
     expect(r.first.error).toBe("Upstream");
     expect(r.out.created).toBe(true);
     const second = r.calls.slice(r.calls.findIndex((c) => c.fn === "again"));
+    // The sidecar the first call wrote pins the publication it created.
     expect(order(second)).toEqual([
       "put site.standard.publication",
       "put at.happyproto.registry.project",
       "put software.release.project",
     ]);
+    expect(writes(second)[0].uri).toBe(NEW_PUBLICATION_URI);
   });
 
   it("adopts records already in the caller's repo that the index never stored", () => {
@@ -358,17 +372,35 @@ describe("putProject", () => {
     expect(r.out.project.uri).toBe(PROJECT_URI);
   });
 
-  it("later puts the publication, then the sidecar pinning its new CID, swapping on the sidecar's CID", () => {
-    const r = call(PUT_PROJECT, PROJECT_INPUT(`swapCid = "bafysidecar",`));
+  it("later puts the pinned TID publication, then the sidecar pinning its new CID, swapping on the sidecar's CID", () => {
+    const r = call(PUT_PROJECT, PROJECT_INPUT(`swapCid = "bafysidecar",`), { setup: TID_PINNED });
     expect(order(r.calls)).toEqual(["put site.standard.publication", "put at.happyproto.registry.project"]);
     const [publication, sidecar] = writes(r.calls);
-    expect(publication.uri).toBe(PUBLICATION_URI);
+    expect(publication.uri).toBe(TID_PUBLICATION_URI);
     expect(sidecar.uri).toBe(SIDECAR_URI);
     expect(sidecar.opts).toEqual({ swap_cid: "bafysidecar" });
-    expect(sidecar.body.publication).toEqual({ uri: PUBLICATION_URI, cid: r.out.publication.cid });
+    expect(sidecar.body.publication).toEqual({ uri: TID_PUBLICATION_URI, cid: r.out.publication.cid });
     expect(r.out.created).toBe(false);
     expect(r.out.project).toEqual({ uri: PROJECT_URI, cid: "bafyproject" });
     expect(r.out.sidecar.uri).toBe(SIDECAR_URI);
+  });
+
+  it("moves a project whose publication is at its name to a new one with a TID key", () => {
+    const r = call(PUT_PROJECT, PROJECT_INPUT(`swapCid = "bafysidecar",`));
+    expect(order(r.calls)).toEqual(["create site.standard.publication", "put at.happyproto.registry.project"]);
+    const [publication, sidecar] = writes(r.calls);
+    expect(publication.rkey).toBeUndefined();
+    expect(sidecar.body.publication).toEqual({ uri: NEW_PUBLICATION_URI, cid: r.out.publication.cid });
+    expect(r.out.created).toBe(false);
+  });
+
+  it("never puts a publication its sidecar pins in another repo", () => {
+    const elsewhere = at(EVE, "site.standard.publication", "3kpubaaaaaaaq");
+    const r = call(PUT_PROJECT, PROJECT_INPUT(), {
+      setup: `__indexed["${SIDECAR_URI}"].record.publication = { uri = "${elsewhere}", cid = "bafyelse" }`,
+    });
+    expect(order(r.calls)[0]).toBe("create site.standard.publication");
+    expect(writes(r.calls)[0].uri).toBeUndefined();
   });
 
   it("refuses a stale swapCid before writing anything", () => {
@@ -434,6 +466,12 @@ const RELEASE = (extra = "", art = SENT_ARTIFACT) =>
   `{ name = "probe", version = "1.1.0", track = "beta", artifact = ${art}, ${extra} }`;
 
 describe("publishRelease", () => {
+  it("writes the changelog under the TID publication the sidecar pins", () => {
+    const r = call(PUBLISH, RELEASE(`changelog = "# Fixed"`, artifact(`license = "Apache-2.0",`)), { setup: TID_PINNED });
+    const doc = writes(r.calls).find((c) => c.collection === "site.standard.document");
+    expect(doc.body.site).toBe(TID_PUBLICATION_URI);
+  });
+
   it("moves a channel that already has a dot key at that key, and writes new ones at a colon key", () => {
     const dot = at(DID, "software.release.channel", "probe.beta");
     const r = call(PUBLISH, RELEASE(), {

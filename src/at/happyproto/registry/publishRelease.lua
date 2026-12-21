@@ -160,7 +160,8 @@ function handle(input, ctx)
 
     if changelog then
       out.changelog, err = caller_write("create", DOCUMENT,
-        changelog_document(caller, name, version, display_name(our_did, caller, name), changelog), {})
+        changelog_document(release.publication_uri(our_did, caller, name), version,
+          display_name(our_did, caller, name), changelog), {})
       if not out.changelog then return refused("changelog", err) end
     end
 

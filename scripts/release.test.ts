@@ -326,6 +326,20 @@ describe("sidecar_problem", () => {
   });
   const valid = sidecar(`at://${DID}/software.release.project/x`);
   const edit = (change: string) => lua(`local r = ${valid}\n${change}\nreturn sidecar_problem(r, "${DID}", "x")`);
+  it("passes a publication keyed by a TID", async () => {
+    expect(await edit(`r.publication.uri = "at://${DID}/site.standard.publication/3kpubaaaaaaaa"`)).toBeNull();
+  });
+  it("refuses a publication in another repo, of another collection, or at another key", async () => {
+    for (const uri of [
+      "at://did:plc:eve/site.standard.publication/3kpubaaaaaaaa",
+      `at://${DID}/site.standard.document/3kpubaaaaaaaa`,
+      `at://${DID}/site.standard.publication/y`,
+      `at://${DID}/site.standard.publication/3kpub`,
+      `at://${DID}/site.standard.publication/zkpubaaaaaaaa`,
+    ]) {
+      expect(await edit(`r.publication.uri = "${uri}"`)).toMatch(/publication/);
+    }
+  });
   it("refuses more than 20 keywords", async () => {
     expect(await edit(`r.keywords = {} for i = 1, 21 do r.keywords[i] = "k" .. i end`)).toMatch(/keywords/);
   });
