@@ -1010,4 +1010,13 @@ describe("a caller whose account moved to another PDS", () => {
       expect(JSON.stringify(logs(r.calls))).toContain("ACCOUNT_MOVED");
     });
   }
+
+  it("keeps Upstream when ACCOUNT_MOVED is only part of the PDS's message", () => {
+    const upstream =
+      "runtime error: happyview-record.create: Plugin returned error: UPSTREAM - rejected: ACCOUNT_MOVED";
+    const r = call(PUT_STATUS, `{ subject = "${VERSION_URI}", status = "endOfSupport" }`, {
+      setup: `__fail["software.release.status"] = "${upstream}"`,
+    });
+    expect(r.out.error).toBe("Upstream");
+  });
 });

@@ -3799,7 +3799,7 @@ end
 --- can fix an Upstream. A field of `release`, not a local of its own, to
 --- keep the main chunk under Lua's limit of 200 locals.
 function release.moved_failure(err)
-  if type(err) == "string" and err:find("ACCOUNT_MOVED", 1, true) then
+  if type(err) == "string" and err:find("error: ACCOUNT_MOVED", 1, true) then
     return failure(
       "AccountMoved",
       "your account moved to another PDS since you signed in; sign in again, then make the same call"
