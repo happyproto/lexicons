@@ -267,6 +267,10 @@
           "description": "Passed through from the provisioner: the project's group is disconnected, so the project is read-only."
         },
         {
+          "name": "NeedsBilling",
+          "description": "The project moved to this group, and its billing isn't set up yet. Its plan changes once it's subscribed."
+        },
+        {
           "name": "Upstream",
           "description": "The provisioner is unreachable, not configured, or answered with an error it does not explain to callers, or the job could not be started."
         }

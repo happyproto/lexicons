@@ -56,6 +56,11 @@ function handle(input, ctx)
     and type(body.message) == "string" then
     return failure("PlanTooSmall", body.message)
   end
+  -- A project moved to another group keeps its plan until that group pays
+  -- for it (HAP-704).
+  if status == 409 and type(body) == "table" and body.error == "NeedsBilling" then
+    return failure("NeedsBilling", "This project's new group hasn't set up its billing yet.")
+  end
   -- Billing's refusals pass through: a plan change can need a Checkout
   -- first (PaymentRequired).
   if (status ~= 200 and status ~= 202) or type(body) ~= "table" then

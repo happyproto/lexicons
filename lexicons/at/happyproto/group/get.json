@@ -252,6 +252,22 @@
         "request": {
           "type": "ref",
           "ref": "#request"
+        },
+        "moveRequests": {
+          "type": "array",
+          "items": {
+            "type": "ref",
+            "ref": "#moveRequest"
+          },
+          "description": "For members: projects other groups' admins asked to move here, oldest first."
+        },
+        "needsBilling": {
+          "type": "array",
+          "items": {
+            "type": "ref",
+            "ref": "#needsBilling"
+          },
+          "description": "For members: projects moved here whose billing isn't set up yet, soonest first."
         }
       }
     },
@@ -344,6 +360,69 @@
         "message": {
           "type": "string",
           "description": "What the requester wrote, for the group's admins and the requester."
+        }
+      }
+    },
+    "moveRequest": {
+      "type": "object",
+      "required": [
+        "id",
+        "slug",
+        "from",
+        "requestedBy",
+        "requestedAt",
+        "expiresAt"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "slug": {
+          "type": "string"
+        },
+        "from": {
+          "type": "string",
+          "format": "did",
+          "description": "The group it's in now."
+        },
+        "fromName": {
+          "type": "string"
+        },
+        "requestedBy": {
+          "type": "string",
+          "format": "did"
+        },
+        "requestedAt": {
+          "type": "string",
+          "format": "datetime"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "datetime"
+        }
+      }
+    },
+    "needsBilling": {
+      "type": "object",
+      "required": [
+        "id",
+        "slug"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "slug": {
+          "type": "string"
+        },
+        "movedAt": {
+          "type": "string",
+          "format": "datetime"
+        },
+        "subscribeBy": {
+          "type": "string",
+          "format": "datetime",
+          "description": "Subscribe it by then (billing.subscribeProject) to keep it running."
         }
       }
     }

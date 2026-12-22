@@ -213,6 +213,14 @@
           "type": "string",
           "format": "datetime",
           "description": "When it disconnected."
+        },
+        "moveRequests": {
+          "type": "integer",
+          "description": "Projects waiting for this group's admins to accept or decline them."
+        },
+        "needsBilling": {
+          "type": "integer",
+          "description": "Projects moved here whose billing isn't set up yet."
         }
       }
     },

@@ -18,7 +18,7 @@ function handle(input, ctx)
   local g, missing = groups.visible(ctx, input.did)
   if not g then return missing end
   local function opt(v) return type(v) == "string" and v or nil end
-  local members, projects, deleted
+  local members, projects, deleted, moveRequests, needsBilling
   if g.member == true and type(g.members) == "table" then
     members = {}
     for _, m in ipairs(g.members) do
@@ -31,6 +31,27 @@ function handle(input, ctx)
     projects = {}
     for _, p in ipairs(type(g.projects) == "table" and g.projects or {}) do
       projects[#projects + 1] = { id = p.id, slug = p.slug, url = p.public_url, state = p.observed_state }
+    end
+    moveRequests = {}
+    for _, r in ipairs(type(g.move_requests) == "table" and g.move_requests or {}) do
+      moveRequests[#moveRequests + 1] = {
+        id = r.id,
+        slug = r.slug,
+        from = r.from,
+        fromName = opt(r.from_name),
+        requestedBy = r.requested_by,
+        requestedAt = r.requested_at,
+        expiresAt = r.expires_at,
+      }
+    end
+    needsBilling = {}
+    for _, p in ipairs(type(g.needs_billing) == "table" and g.needs_billing or {}) do
+      needsBilling[#needsBilling + 1] = {
+        id = p.id,
+        slug = p.slug,
+        movedAt = opt(p.moved_at),
+        subscribeBy = opt(p.subscribe_by),
+      }
     end
     deleted = {}
     for _, d in ipairs(type(g.deleted_projects) == "table" and g.deleted_projects or {}) do
@@ -67,6 +88,8 @@ function handle(input, ctx)
       roles = json.to_array(type(g.roles) == "table" and g.roles or {}),
       members = members and json.to_array(members) or nil,
       projects = projects and json.to_array(projects) or nil,
+      moveRequests = moveRequests and json.to_array(moveRequests) or nil,
+      needsBilling = needsBilling and json.to_array(needsBilling) or nil,
       deletedProjects = deleted and json.to_array(deleted) or nil,
       request = request,
     },

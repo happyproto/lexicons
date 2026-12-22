@@ -529,7 +529,8 @@
             "payment_failed",
             "trial_paused",
             "canceled",
-            "closed_beta_ended"
+            "closed_beta_ended",
+            "move_unbilled"
           ]
         },
         "at": {

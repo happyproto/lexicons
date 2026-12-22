@@ -24,6 +24,10 @@ function handle(input, ctx)
 
   local found, role = members.tenant(ctx, id, access)
   if not found then return role end
-  local instance = public_instance(found.tenant, found.current_operation)
-  return { instance = members.standing(instance, found.tenant, found.grant, role) }
+  local instance = members.standing(public_instance(found.tenant, found.current_operation), found.tenant, found.grant, role)
+  local move = found.move
+  if instance.ownerDid and type(move) == "table" and type(move.to) == "string" then
+    instance.move = { to = move.to, requestedAt = move.requested_at, expiresAt = move.expires_at }
+  end
+  return { instance = instance }
 end
