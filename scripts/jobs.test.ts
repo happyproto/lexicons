@@ -705,6 +705,31 @@ describe("registry.fetch-changelog", () => {
     expect(r.state).toBeNull();
   });
 
+  it("takes a document of the TID publication the sidecar pins", () => {
+    const tid = at(DID, "site.standard.publication", "3kpubaaaaaaaq");
+    const r = fetchChangelog(
+      `textContent = "plain",`,
+      `__indexed["${SIDECAR_URI}"].record.publication = { uri = "${tid}", cid = "bafytid" }
+__decoded["DOC"].value.site = "${tid}"`,
+    );
+    expect(r.state.markdown).toBe("plain");
+  });
+
+  it("still takes a document of the name-keyed publication once the sidecar pins a TID one", () => {
+    const tid = at(DID, "site.standard.publication", "3kpubaaaaaaaq");
+    const r = fetchChangelog(`textContent = "plain",`, `__indexed["${SIDECAR_URI}"].record.publication = { uri = "${tid}", cid = "bafytid" }`);
+    expect(r.state.markdown).toBe("plain");
+  });
+
+  it("refuses a document of a TID publication the sidecar doesn't pin", () => {
+    const r = fetchChangelog(
+      `textContent = "plain",`,
+      `__decoded["DOC"].value.site = "${at(DID, "site.standard.publication", "3kpubaaaaaaaq")}"`,
+    );
+    expect(writes(r.calls)).toHaveLength(0);
+    expect(r.state).toBeNull();
+  });
+
   it("refuses a document with no text", () => {
     const r = fetchChangelog(``);
     expect(writes(r.calls)).toHaveLength(0);

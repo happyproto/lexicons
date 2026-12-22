@@ -18,7 +18,7 @@
           "publication": {
             "type": "ref",
             "ref": "com.atproto.repo.strongRef",
-            "description": "The site.standard.publication that holds the plugin's display name, description and icon, in the same repo under the same record key. Pinned by CID, so a change to the publication takes effect only when this record is updated to point at it."
+            "description": "The site.standard.publication that holds the plugin's display name, description and icon, in the same repo. It is keyed by a TID; one written before Dec 21, 2026 may be keyed by the project's name instead. Pinned by CID, so a change to the publication takes effect only when this record is updated to point at it."
           },
           "pluginType": {
             "type": "string",

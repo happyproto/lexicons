@@ -27,6 +27,12 @@ const at = (did: string, collection: string, rkey: string) => `at://${did}/${col
 const PROJECT_URI = at(DID, "software.release.project", "probe");
 const SIDECAR_URI = at(DID, "at.happyproto.registry.project", "probe");
 const PUBLICATION_URI = at(DID, "site.standard.publication", "probe");
+/** The key the stub's PDS gives a created publication: the first write's. */
+const NEW_PUBLICATION_URI = at(DID, "site.standard.publication", "3kpubaaaaaaaa");
+const TID_PUBLICATION_URI = at(DID, "site.standard.publication", "3kpubaaaaaaaq");
+/** probe's sidecar pinning a publication keyed by a TID, as putProject now writes them. */
+const TID_PINNED = `__indexed["${SIDECAR_URI}"].record.publication = { uri = "${TID_PUBLICATION_URI}", cid = "bafytidpub" }
+put("${TID_PUBLICATION_URI}", "bafytidpub", { ["$type"] = "site.standard.publication", name = "Probe", url = "https://happyproto.at/plugins/${DID}/probe" })`;
 const MANIFEST_URI = at(DID, "software.release.manifest", "3kmanifest");
 const VERSION_URI = at(DID, "software.release.version", "probe.1.0.0");
 const STATUS_URI = at(DID, "software.release.status", "3kstatus");
@@ -81,6 +87,14 @@ const sidecar = (pluginType = "interpreter") => `{
  *
  * `__fail[collection]`, when set, makes the next write to that collection
  * raise with its text, the way the host raises a PDS refusal.
+ *
+ * The caller's PDS serves `com.atproto.repo.getRecord` from what was written
+ * to it, else from the index. With `__lag` set, writes reach the PDS but not
+ * the index, as when the indexer has yet to see them; with `__pds_down`, the
+ * PDS answers 502, or raises with `"raise"`. `__lost[collection]` makes the
+ * next write to that collection land and then raise, as one that timed out
+ * after the PDS took it does, and sets `__pds_down` to `__down_after_lost`.
+ * A record the PDS doesn't hold is answered as RecordNotFound.
  */
 const STUBS = String.raw`
 __indexed = {}
@@ -113,9 +127,39 @@ __fail = {}
 -- indexer refused: a create at their key fails, as the PDS's would.
 __repo = {}
 __writes = 0
+__lag = false
+__pds_down = false
+__lost = {}
+-- What was written to the PDS: a record, or false once deleted.
+__pds_store = {}
+
+local function held(uri)
+  local stored = __pds_store[uri]
+  if stored == false then return nil end
+  return stored or __indexed[uri]
+end
 
 local function mirror(uri, cid, body)
-  __indexed[uri] = { uri = uri, cid = cid, record = body }
+  __pds_store[uri] = { uri = uri, cid = cid, record = body }
+  if not __lag then __indexed[uri] = { uri = uri, cid = cid, record = body } end
+end
+
+package.preload["happyview.atproto"] = function()
+  return { resolve_service_endpoint = function() return "https://pds.example" end }
+end
+
+__decoded.NOT_FOUND = { error = "RecordNotFound", message = "Could not locate record" }
+__reply = function(method, url)
+  if __pds_down == "raise" then error("connection reset") end
+  if __pds_down then return { status = 502, body = "" } end
+  local repo, collection, rkey = url:match("getRecord%?repo=([^&]+)&collection=([^&]+)&rkey=([^&]+)$")
+  if not repo then return { status = 404, body = "" } end
+  local uri = "at://" .. (repo:gsub("%%3A", ":")) .. "/" .. collection .. "/" .. rkey
+  local r = held(uri)
+  if not r then return { status = 400, body = "NOT_FOUND" } end
+  local body = "RECORD " .. uri .. " " .. tostring(r.cid)
+  __decoded[body] = { uri = uri, cid = r.cid, value = r.record }
+  return { status = 200, body = body }
 end
 
 package.preload["happyview.record"] = function()
@@ -129,9 +173,15 @@ package.preload["happyview.record"] = function()
         error(why)
       end
       __writes = __writes + 1
-      if not rkey then rkey = "tid-" .. __writes end
+      -- putProject tells a publication's TID key from the name key the
+      -- registry used to write, so a created one gets a TID-shaped key.
+      if not rkey and collection == "site.standard.publication" then
+        rkey = "3kpubaaaaaaa" .. string.char(96 + __writes)
+      elseif not rkey then
+        rkey = "tid-" .. __writes
+      end
       local uri = "at://" .. __caller .. "/" .. collection .. "/" .. rkey
-      if __indexed[uri] or __repo[uri] then error("InvalidRequest: Record already exists") end
+      if held(uri) or __repo[uri] then error("InvalidRequest: Record already exists") end
       local cid = "bafy" .. collection .. __writes
       mirror(uri, cid, body)
       return { uri = uri, cid = cid }
@@ -145,13 +195,29 @@ package.preload["happyview.record"] = function()
         error(why)
       end
       local swap = opts and opts.swap_cid
-      if swap ~= nil and (not __indexed[uri] or __indexed[uri].cid ~= swap) then
-        error("InvalidSwap: Record was at " .. tostring(__indexed[uri] and __indexed[uri].cid))
+      if swap ~= nil and (not held(uri) or held(uri).cid ~= swap) then
+        error("InvalidSwap: Record was at " .. tostring(held(uri) and held(uri).cid))
       end
       __writes = __writes + 1
       local cid = "bafy" .. collection .. __writes
       mirror(uri, cid, body)
+      if __lost[collection] then
+        local why = __lost[collection]
+        __lost[collection] = nil
+        __pds_down = __down_after_lost or false
+        error(why)
+      end
       return { uri = uri, cid = cid }
+    end,
+    delete = function(uri)
+      __calls[#__calls + 1] = { fn = "delete", uri = uri }
+      if __fail.delete then
+        local why = __fail.delete
+        __fail.delete = nil
+        error(why)
+      end
+      __pds_store[uri] = false
+      if not __lag then __indexed[uri] = nil end
     end,
   }
 end
@@ -255,6 +321,8 @@ const writes = (calls: any[]) => calls.filter((c) => c.fn === "create" || c.fn =
 const order = (calls: any[]) => writes(calls).map((c) => `${c.fn} ${c.collection}`);
 const jobs = (calls: any[]) => calls.filter((c) => c.fn === "job");
 const logs = (calls: any[]) => calls.filter((c) => c.fn === "log");
+const deletes = (calls: any[]) => calls.filter((c) => c.fn === "delete").map((c) => c.uri);
+const after = (calls: any[]) => calls.slice(calls.findIndex((c) => c.fn === "again"));
 const fresh = (...uris: string[]) => uris.map((u) => `__indexed["${u}"] = nil`).join("\n");
 
 /** No project at all yet for probe. */
@@ -296,15 +364,15 @@ describe("common to every gateway procedure", () => {
 });
 
 describe("putProject", () => {
-  it("first writes the publication, then the sidecar pinning it, then the project", () => {
+  it("first creates the publication with a TID key, then the sidecar pinning it, then the project", () => {
     const r = call(PUT_PROJECT, PROJECT_INPUT(), { setup: NO_PROJECT });
     expect(order(r.calls)).toEqual([
-      "put site.standard.publication",
+      "create site.standard.publication",
       "put at.happyproto.registry.project",
       "put software.release.project",
     ]);
     const [publication, sidecar, project] = writes(r.calls);
-    expect(publication.uri).toBe(PUBLICATION_URI);
+    expect(publication.rkey).toBeUndefined();
     expect(publication.body).toEqual({
       $type: "site.standard.publication",
       name: "Probe",
@@ -316,7 +384,7 @@ describe("putProject", () => {
     expect(sidecar.body).toEqual({
       $type: "at.happyproto.registry.project",
       project: PROJECT_URI,
-      publication: { uri: PUBLICATION_URI, cid: r.out.publication.cid },
+      publication: { uri: NEW_PUBLICATION_URI, cid: r.out.publication.cid },
       pluginType: "interpreter",
       keywords: ["lua"],
       authors: [{ name: "Trezy", url: "https://trezy.com" }],
@@ -327,7 +395,7 @@ describe("putProject", () => {
     expect(r.out).toEqual({
       valid: true,
       created: true,
-      publication: { uri: PUBLICATION_URI, cid: "bafysite.standard.publication1" },
+      publication: { uri: NEW_PUBLICATION_URI, cid: "bafysite.standard.publication1" },
       sidecar: { uri: SIDECAR_URI, cid: "bafyat.happyproto.registry.project2" },
       project: { uri: PROJECT_URI, cid: "bafysoftware.release.project3" },
     });
@@ -341,11 +409,13 @@ describe("putProject", () => {
     expect(r.first.error).toBe("Upstream");
     expect(r.out.created).toBe(true);
     const second = r.calls.slice(r.calls.findIndex((c) => c.fn === "again"));
+    // The sidecar the first call wrote pins the publication it created.
     expect(order(second)).toEqual([
       "put site.standard.publication",
       "put at.happyproto.registry.project",
       "put software.release.project",
     ]);
+    expect(writes(second)[0].uri).toBe(NEW_PUBLICATION_URI);
   });
 
   it("adopts records already in the caller's repo that the index never stored", () => {
@@ -358,17 +428,120 @@ describe("putProject", () => {
     expect(r.out.project.uri).toBe(PROJECT_URI);
   });
 
-  it("later puts the publication, then the sidecar pinning its new CID, swapping on the sidecar's CID", () => {
-    const r = call(PUT_PROJECT, PROJECT_INPUT(`swapCid = "bafysidecar",`));
+  it("later puts the pinned TID publication, then the sidecar pinning its new CID, swapping on the sidecar's CID", () => {
+    const r = call(PUT_PROJECT, PROJECT_INPUT(`swapCid = "bafysidecar",`), { setup: TID_PINNED });
     expect(order(r.calls)).toEqual(["put site.standard.publication", "put at.happyproto.registry.project"]);
     const [publication, sidecar] = writes(r.calls);
-    expect(publication.uri).toBe(PUBLICATION_URI);
+    expect(publication.uri).toBe(TID_PUBLICATION_URI);
     expect(sidecar.uri).toBe(SIDECAR_URI);
     expect(sidecar.opts).toEqual({ swap_cid: "bafysidecar" });
-    expect(sidecar.body.publication).toEqual({ uri: PUBLICATION_URI, cid: r.out.publication.cid });
+    expect(sidecar.body.publication).toEqual({ uri: TID_PUBLICATION_URI, cid: r.out.publication.cid });
     expect(r.out.created).toBe(false);
     expect(r.out.project).toEqual({ uri: PROJECT_URI, cid: "bafyproject" });
     expect(r.out.sidecar.uri).toBe(SIDECAR_URI);
+  });
+
+  it("moves a project whose publication is at its name to a new one with a TID key, then deletes the old one", () => {
+    const r = call(PUT_PROJECT, PROJECT_INPUT(`swapCid = "bafysidecar",`));
+    expect(order(r.calls)).toEqual(["create site.standard.publication", "put at.happyproto.registry.project"]);
+    const [publication, sidecar] = writes(r.calls);
+    expect(publication.rkey).toBeUndefined();
+    expect(sidecar.body.publication).toEqual({ uri: NEW_PUBLICATION_URI, cid: r.out.publication.cid });
+    expect(r.out.created).toBe(false);
+    expect(deletes(r.calls)).toEqual([PUBLICATION_URI]);
+    expect(r.calls.findIndex((c) => c.fn === "delete")).toBeGreaterThan(r.calls.indexOf(sidecar));
+  });
+
+  it("still answers a move whose old publication could not be deleted, and logs it", () => {
+    const r = call(PUT_PROJECT, PROJECT_INPUT(), { setup: `__fail.delete = "the PDS is down"` });
+    expect(r.out.error).toBeUndefined();
+    expect(r.out.publication.uri).toBe(NEW_PUBLICATION_URI);
+    expect(JSON.stringify(logs(r.calls))).toContain("could not delete");
+  });
+
+  it("deletes the publication it created when the sidecar write fails, so the next call leaves one", () => {
+    const r = call(PUT_PROJECT, PROJECT_INPUT(), {
+      setup: NO_PROJECT + `\n__fail["at.happyproto.registry.project"] = "the PDS is down"`,
+      again: "",
+    });
+    expect(r.first.error).toBe("Upstream");
+    expect(deletes(r.calls)).toEqual([NEW_PUBLICATION_URI]);
+    expect(order(after(r.calls))).toEqual([
+      "create site.standard.publication",
+      "put at.happyproto.registry.project",
+      "put software.release.project",
+    ]);
+    const publications = Object.keys(r.indexed).filter((u) => u.startsWith(at(DID, "site.standard.publication", "")));
+    expect(publications).toEqual([r.out.publication.uri]);
+    expect(r.indexed[SIDECAR_URI].record.publication.uri).toBe(r.out.publication.uri);
+  });
+
+  it("keeps the publication when the failed sidecar write landed after all, and the next call puts it", () => {
+    const r = call(PUT_PROJECT, PROJECT_INPUT(), {
+      setup: NO_PROJECT + `\n__lost["at.happyproto.registry.project"] = "operation timed out"`,
+      again: "",
+    });
+    expect(r.first.error).toBe("Upstream");
+    expect(deletes(r.calls)).toEqual([]);
+    const second = after(r.calls);
+    expect(order(second)[0]).toBe("put site.standard.publication");
+    expect(writes(second)[0].uri).toBe(NEW_PUBLICATION_URI);
+  });
+
+  for (const [how, down] of [["answers 500", "true"], ["can't be reached", `"raise"`]] as const) {
+    it(`keeps the publication when the failed sidecar write may have landed and the PDS ${how}`, () => {
+      const r = call(PUT_PROJECT, PROJECT_INPUT(), {
+        setup: NO_PROJECT + `\n__lost["at.happyproto.registry.project"] = "operation timed out"\n__down_after_lost = ${down}`,
+      });
+      expect(r.out.error).toBe("Upstream");
+      expect(deletes(r.calls)).toEqual([]);
+      expect(JSON.stringify(logs(r.calls))).toContain("kept a publication");
+    });
+  }
+
+  it("judges a plugin type change by the index's sidecar, not the PDS's", () => {
+    const r = call(PUT_PROJECT, PROJECT_INPUT(), {
+      setup: `__pds_store["${SIDECAR_URI}"] = { uri = "${SIDECAR_URI}", cid = "bafynewer", record = { pluginType = "interpreter" } }
+__indexed["${SIDECAR_URI}"].record.pluginType = "library"`,
+    });
+    expect(r.out.error).toBe("InvalidRecord");
+    expect(r.out.message).toContain("pluginType");
+    expect(writes(r.calls)).toEqual([]);
+  });
+
+  it("deletes the publication it created when the sidecar swap is refused", () => {
+    const r = call(PUT_PROJECT, PROJECT_INPUT(`swapCid = "bafysidecar",`), {
+      setup: `__fail["at.happyproto.registry.project"] = "XRPC error InvalidSwap: Record was at bafyelse"`,
+    });
+    expect(r.out.error).toBe("InvalidSwap");
+    expect(deletes(r.calls)).toEqual([NEW_PUBLICATION_URI]);
+  });
+
+  it("reads the pin from the PDS, so a call before the index catches up puts the same publication", () => {
+    const r = call(PUT_PROJECT, PROJECT_INPUT(), { setup: NO_PROJECT + `\n__lag = true`, again: "" });
+    expect(r.first.error).toBeUndefined();
+    expect(r.indexed[SIDECAR_URI]).toBeUndefined();
+    const creates = r.calls.filter((c) => c.fn === "create" && c.collection === "site.standard.publication");
+    expect(creates.length).toBe(1);
+    const second = after(r.calls);
+    expect(order(second)[0]).toBe("put site.standard.publication");
+    expect(writes(second)[0].uri).toBe(r.first.publication.uri);
+    expect(deletes(r.calls)).toEqual([]);
+  });
+
+  it("falls back to the index's pin when the PDS can't be read", () => {
+    const r = call(PUT_PROJECT, PROJECT_INPUT(), { setup: TID_PINNED + `\n__pds_down = true` });
+    expect(order(r.calls)[0]).toBe("put site.standard.publication");
+    expect(writes(r.calls)[0].uri).toBe(TID_PUBLICATION_URI);
+  });
+
+  it("never puts a publication its sidecar pins in another repo", () => {
+    const elsewhere = at(EVE, "site.standard.publication", "3kpubaaaaaaaq");
+    const r = call(PUT_PROJECT, PROJECT_INPUT(), {
+      setup: `__indexed["${SIDECAR_URI}"].record.publication = { uri = "${elsewhere}", cid = "bafyelse" }`,
+    });
+    expect(order(r.calls)[0]).toBe("create site.standard.publication");
+    expect(writes(r.calls)[0].uri).toBeUndefined();
   });
 
   it("refuses a stale swapCid before writing anything", () => {
@@ -434,6 +607,12 @@ const RELEASE = (extra = "", art = SENT_ARTIFACT) =>
   `{ name = "probe", version = "1.1.0", track = "beta", artifact = ${art}, ${extra} }`;
 
 describe("publishRelease", () => {
+  it("writes the changelog under the TID publication the sidecar pins", () => {
+    const r = call(PUBLISH, RELEASE(`changelog = "# Fixed"`, artifact(`license = "Apache-2.0",`)), { setup: TID_PINNED });
+    const doc = writes(r.calls).find((c) => c.collection === "site.standard.document");
+    expect(doc.body.site).toBe(TID_PUBLICATION_URI);
+  });
+
   it("moves a channel that already has a dot key at that key, and writes new ones at a colon key", () => {
     const dot = at(DID, "software.release.channel", "probe.beta");
     const r = call(PUBLISH, RELEASE(), {

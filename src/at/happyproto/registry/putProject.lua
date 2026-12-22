@@ -9,10 +9,32 @@
 -- whole: the publication first, then the sidecar that pins it, then the
 -- project, which the indexer takes only once its sidecar is there.
 --
--- Every write is a put, which creates a record or replaces it. A call that
--- failed part-way left some of the three behind, and a record the indexer
--- once refused is in the repo but not the index; a create at either's key
--- would fail, where a put takes the key over.
+-- The sidecar and the project are put, which creates a record or replaces
+-- it. A call that failed part-way left some of the three behind, and a
+-- record the indexer once refused is in the repo but not the index; a
+-- create at either's key would fail, where a put takes the key over.
+--
+-- The publication's lexicon keys it by a TID, so a new one is created and
+-- the sidecar pins whatever key its PDS chose. An update puts the one the
+-- sidecar already pins. The pin is read from the caller's PDS, since the
+-- index lags it: a call made straight after one that wrote the sidecar would
+-- not see its pin there and would create a second publication. Any
+-- standard.site reader shows every publication in a repo, so none is left
+-- unpinned when that can be helped:
+--
+-- - A publication at the project's name, where the registry first wrote
+--   them, is replaced by a new one with a TID, since a PDS that checks
+--   record keys refuses a put there. Once the sidecar pins the new one, the
+--   old one is deleted.
+-- - A publication created by a call whose sidecar write then fails is
+--   deleted once the PDS answers that the sidecar is missing or pins
+--   another. The write may have timed out after the PDS took it, so when
+--   the sidecar can't be read the publication is kept: an unpinned one is
+--   only clutter, where a sidecar pinning a deleted one loses the project's
+--   display name.
+--
+-- Both deletes are best-effort: one that fails leaves the publication behind
+-- and the call answers as it would have.
 --
 -- On an update, the publication is put before the sidecar because the
 -- sidecar pins the publication's new CID, which exists only once it is
@@ -29,6 +51,7 @@
 -- @prelude registry
 
 local db = require("happyview.db")
+local record = require("happyview.record")
 local log = require("internal.logging")
 
 local function publication_problem(p)
@@ -57,6 +80,22 @@ local function publication_record(did, name, p)
     description = p.description,
     icon = p.icon,
   }
+end
+
+--- The caller's sidecar as their PDS holds it, `{cid, record}`, else as the
+--- index does, when the PDS can't be read or has none.
+local function current_sidecar(uri)
+  local held = pds_record(uri)
+  if held then return { cid = held.cid, record = held.value } end
+  return db.get(uri)
+end
+
+--- Delete a publication of the caller's that no sidecar should pin.
+local function discard(uri, why)
+  local ok, err = pcall(record.delete, uri)
+  if not ok then
+    log.warn("registry: putProject could not delete an unpinned publication", { uri = uri, why = why, error = tostring(err) })
+  end
 end
 
 --- Only the fields the sidecar lexicon declares are carried over, so nothing
@@ -101,17 +140,27 @@ function handle(input, ctx)
   )
   if problem then return failure("InvalidRecord", problem) end
 
-  local project_uri, sidecar_uri, publication_uri
+  local project_uri, sidecar_uri, publication_uri, name_keyed_uri
   local project_row, sidecar_row
   if caller then
     project_uri = uri_of(caller, PROJECT, name)
     sidecar_uri = uri_of(caller, SIDECAR, name)
-    publication_uri = uri_of(caller, PUBLICATION, name)
-    project_row, sidecar_row = db.get(project_uri), db.get(sidecar_uri)
+    project_row, sidecar_row = db.get(project_uri), current_sidecar(sidecar_uri)
+    local pin = sidecar_row and (sidecar_row.record or {}).publication
+    local pinned_did, collection, rkey = parse_uri(type(pin) == "table" and pin.uri)
+    if pinned_did == caller and collection == PUBLICATION then
+      if release.is_tid(rkey) then
+        publication_uri = pin.uri
+      elseif rkey == name then
+        name_keyed_uri = pin.uri
+      end
+    end
 
     -- Every release must be of the sidecar's type, and the indexer keeps a
-    -- sidecar's first type, so a change could only leave the two apart.
-    local stored_type = sidecar_row and (sidecar_row.record or {}).pluginType
+    -- sidecar's first type, so a change could only leave the two apart. The
+    -- index holds that type; the PDS's sidecar stands in until it has one.
+    local typed = db.get(sidecar_uri) or sidecar_row
+    local stored_type = typed and (typed.record or {}).pluginType
     if stored_type and stored_type ~= input.project.pluginType then
       return failure("InvalidRecord", "pluginType cannot change once published; it is " .. tostring(stored_type))
     end
@@ -146,14 +195,28 @@ function handle(input, ctx)
 
   local created = project_row == nil
 
-  local publication, err = caller_write("put", publication_uri,
+  local publication, err = caller_write(publication_uri and "put" or "create", publication_uri or PUBLICATION,
     publication_record(caller, name, input.publication), {})
   if not publication then return refused("publication", err) end
 
   local sidecar
   sidecar, err = caller_write("put", sidecar_uri,
     sidecar_record(caller, name, input.project, publication), { swap_cid = input.swapCid })
-  if not sidecar then return refused("plugin sidecar", err) end
+  if not sidecar then
+    if not publication_uri then
+      local now, problem, _, missing = pds_record(sidecar_uri)
+      local pin = now and type(now.value) == "table" and now.value.publication
+      if missing or (now and not (type(pin) == "table" and pin.uri == publication.uri)) then
+        discard(publication.uri, "its sidecar was not written")
+      elseif not now then
+        log.warn("registry: putProject kept a publication whose sidecar could not be read", {
+          uri = publication.uri, error = problem,
+        })
+      end
+    end
+    return refused("plugin sidecar", err)
+  end
+  if name_keyed_uri then discard(name_keyed_uri, "the sidecar pins its replacement") end
 
   -- The project record is never changed once the index holds it. One only
   -- in the repo is taken over as `{name}`, the only field it may carry here,
