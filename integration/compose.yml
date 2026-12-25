@@ -73,7 +73,7 @@ services:
         condition: service_healthy
 
   happyview:
-    image: ghcr.io/gamesgamesgamesgamesgames/happyview:${HAPPYVIEW_VERSION:?set in integration/.env}
+    image: ${HAPPYVIEW_IMAGE:?set in integration/.env}:${HAPPYVIEW_VERSION:?set in integration/.env}
     # PLUGIN_URLS is built from plugins.txt, the one list of plugins the
     # infrastructure repo copies, so the two cannot drift.
     entrypoint:
