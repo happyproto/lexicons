@@ -30,6 +30,11 @@ function handle(input, ctx)
     return failure("InvalidRequest", "keyProof is required.")
   end
 
+  local max_role = input.maxRole
+  if max_role ~= nil and max_role ~= "member" and max_role ~= "deployer" and max_role ~= "admin" then
+    return failure("InvalidRequest", "maxRole must be member, deployer or admin.")
+  end
+
   local audience = (ctx.env or {}).PROVISIONER_AUDIENCE
   if not audience or audience == "" or not ctx.caller_assertion then
     return failure("Upstream", "Management tickets are not configured.")
@@ -53,12 +58,14 @@ function handle(input, ctx)
   end
 
   -- Safe in the path: is_uuid admits only hex digits and hyphens.
-  local body, refusal = management_ticket(ctx, id, assertion)
+  local body, refusal = management_ticket(ctx, id, assertion, max_role)
   if not body then return refusal end
   return {
     ticket = body.ticket,
     expiresAt = body.expires_at,
     audience = body.audience,
     url = body.url,
+    role = type(body.role) == "string" and body.role or nil,
+    maxRole = type(body.max_role) == "string" and body.max_role or nil,
   }
 end

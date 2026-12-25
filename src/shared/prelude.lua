@@ -542,8 +542,10 @@ end
 --- HappyView signed; the provisioner takes the actor from it and checks that
 --- they own the instance. It issues a credential rather than changing a
 --- tenant, and keeps nothing to replay, so it takes no idempotency key.
-local function management_ticket(ctx, id, assertion)
-  local status, body = provisioner(ctx, "POST", "/v1/tenants/" .. id .. "/management-ticket", nil, nil,
+local function management_ticket(ctx, id, assertion, max_role)
+  local request = nil
+  if max_role ~= nil then request = { max_role = max_role } end
+  local status, body = provisioner(ctx, "POST", "/v1/tenants/" .. id .. "/management-ticket", request, nil,
     { ["HV-Caller-Assertion"] = assertion })
   if status == 200 and type(body) == "table" and type(body.ticket) == "string" then
     return body

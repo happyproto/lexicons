@@ -58,6 +58,8 @@ function run({
     SCRIPT,
     `__access = function(uri, did) return (uri == "${CUSTOMERS}") and "write" or nil end`,
     `__decoded['{"t":1}'] = { ticket = "the-ticket", expires_at = 1800000060, audience = "hpy:instance:${ID}", url = "https://alice.example" }`,
+    `__decoded['{"t":2}'] = { ticket = "the-ticket", expires_at = 1800000060, audience = "hpy:instance:${ID}", url = "https://alice.example", role = "member" }`,
+    `__decoded['{"t":3}'] = { ticket = "the-ticket", expires_at = 1800000060, audience = "hpy:instance:${ID}", url = "https://alice.example", max_role = "deployer" }`,
     `__decoded['{"e":1}'] = { error = "TicketsDisabled", message = "management tickets are not turned on" }`,
     `__reply = function(method, url, opts) ${reply} end`,
     `local ctx = { caller_did = "did:plc:alice", env = ${env} }`,
@@ -129,6 +131,46 @@ describe("getManagementTicket", () => {
     const { out, calls } = run({ env: `{ HAPPYPROTO_DID = "${HP}" }` });
     expect(out.error).toBe("Upstream");
     expect(called(calls, "caller_assertion")).toHaveLength(0);
+  });
+
+  it("asks for no limit and sends no body without maxRole", () => {
+    const { out, calls } = run();
+    const post = called(calls, "post")[0];
+    expect(post.opts.body).toBeUndefined();
+    expect(post.opts.headers["Content-Type"]).toBeUndefined();
+    expect(out.role).toBeUndefined();
+    expect(out.maxRole).toBeUndefined();
+  });
+
+  it("passes maxRole to the provisioner as max_role", () => {
+    for (const role of ["member", "deployer", "admin"]) {
+      const { out, calls } = run({
+        input: `{ instance = "${ID}", keyProof = "${PROOF}", maxRole = "${role}" }`,
+        reply: `return { status = 200, body = '{"t":2}', headers = {} }`,
+      });
+      const post = called(calls, "post")[0];
+      expect(JSON.parse(post.opts.body)).toEqual({ max_role: role });
+      expect(post.opts.headers["Content-Type"]).toBe("application/json");
+      expect(out.role).toBe("member");
+    }
+  });
+
+  it("returns the limit the instance applies when the ticket carries one", () => {
+    const { out } = run({
+      input: `{ instance = "${ID}", keyProof = "${PROOF}", maxRole = "deployer" }`,
+      reply: `return { status = 200, body = '{"t":3}', headers = {} }`,
+    });
+    expect(out.maxRole).toBe("deployer");
+    expect(out.role).toBeUndefined();
+  });
+
+  it("refuses a maxRole that isn't a ticket role before asking for anything", () => {
+    for (const bad of [`"owner"`, `"Admin"`, `""`, `7`]) {
+      const { out, calls } = run({ input: `{ instance = "${ID}", keyProof = "${PROOF}", maxRole = ${bad} }` });
+      expect(out.error).toBe("InvalidRequest");
+      expect(called(calls, "caller_assertion")).toHaveLength(0);
+      expect(called(calls, "post")).toHaveLength(0);
+    }
   });
 
   it("passes the provisioner's own refusals through", () => {

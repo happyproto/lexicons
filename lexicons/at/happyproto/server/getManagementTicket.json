@@ -21,6 +21,15 @@
             "keyProof": {
               "type": "string",
               "description": "A compact JWS signed by the ticket key, with `typ: hv-key-proof+jwt` and its public JWK in the header. Claims: `aud`, HappyProto's instance's issuer URL; `lxm`, `at.happyproto.server.getManagementTicket`; `dpop_jkt`, the thumbprint of the DPoP key signing this request; `iat`; `jti`."
+            },
+            "maxRole": {
+              "type": "string",
+              "knownValues": [
+                "member",
+                "deployer",
+                "admin"
+              ],
+              "description": "The most the ticket may do on the instance, as one of HappyView's ticket roles: `member` reads, `deployer` also changes lexicons, scripts and plugins, `admin` does everything a role ticket can. The ticket gets the lesser of this and the caller's own role. Omitted: the caller's own access."
             }
           }
         }
@@ -51,6 +60,24 @@
             "url": {
               "type": "string",
               "description": "The instance's public URL, which the request proofs name."
+            },
+            "role": {
+              "type": "string",
+              "knownValues": [
+                "member",
+                "deployer",
+                "admin"
+              ],
+              "description": "The role the ticket acts at. Absent when it acts as the caller's own user on the instance."
+            },
+            "maxRole": {
+              "type": "string",
+              "knownValues": [
+                "member",
+                "deployer",
+                "admin"
+              ],
+              "description": "The limit the instance applies to the caller's own user's permissions, when the ticket carries one rather than a role."
             }
           }
         }
@@ -66,7 +93,7 @@
         },
         {
           "name": "InvalidRequest",
-          "description": "instance is missing or not a UUID, keyProof is missing, or HappyView refused keyProof."
+          "description": "instance is missing or not a UUID, keyProof is missing, maxRole is not a known role, or HappyView refused keyProof."
         },
         {
           "name": "Unavailable",
@@ -78,7 +105,7 @@
         },
         {
           "name": "UnsupportedRelease",
-          "description": "Passed through from the provisioner: the instance's HappyView release predates tickets."
+          "description": "Passed through from the provisioner: the instance's HappyView release predates tickets, or predates the ticket maxRole needs."
         },
         {
           "name": "TicketsDisabled",
