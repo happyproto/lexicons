@@ -23,6 +23,7 @@ async function generated(source: string): Promise<string> {
 const SCRIPTS: Record<string, string> = {};
 for (const name of [
   "group/list",
+  "group/discover",
   "group/acceptMove",
   "group/declineMove",
   "server/cancelMove",
@@ -65,6 +66,7 @@ function run(
   script: string,
   input: string,
   replies: Record<string, { status: number; body: string }> = {},
+  setup = "",
 ): { out: any; calls: any[] } {
   if (!lua) throw new Error("no lua on PATH, so the group scripts were never executed.");
   const entries = Object.entries(replies);
@@ -78,6 +80,7 @@ function run(
     .join("\n  ");
   const source = [
     HARNESS,
+    setup,
     SCRIPTS[script],
     `__access = function(uri, did) return (uri == "${CUSTOMERS}" or uri == "${ADMINS}") and "read" or nil end`,
     ...decoded,
@@ -525,5 +528,104 @@ describe("moves, cards, and a group's billing (HAP-704, HAP-706)", () => {
       },
     });
     expect(out.groups[0].disconnectedAt).toBe("2026-12-16T00:00:00Z");
+  });
+});
+
+const KNOWN = "did:plc:known";
+const NEW = "did:plc:new";
+const DOWN = "did:plc:down";
+const AVATAR = `{ ["$type"] = "blob", mimeType = "image/png", size = 1 }`;
+const stub = (cards: string) => `
+package.preload["happyview.groups"] = function()
+  return {
+    list_groups = function()
+      __calls[#__calls + 1] = { fn = "list_groups" }
+      return ${cards}
+    end,
+    resolve = function(did)
+      __calls[#__calls + 1] = { fn = "resolve", did = did }
+      return { did = did, handle = "new.example" }
+    end,
+  }
+end`;
+const resolved = (calls: any[]) => calls.filter((c) => c.fn === "resolve").map((c) => c.did);
+
+describe("group.discover", () => {
+  it("lists the caller's groups with their cards, handles and HappyProto's status", () => {
+    const cards = `{
+      { did = "${KNOWN}", display_name = "Known", description = "We do things", avatar = ${AVATAR}, join_policy = "open" },
+      { did = "${NEW}", display_name = "New" },
+      { did = "${DOWN}", unreachable = true },
+    }`;
+    const dids = [KNOWN, NEW, DOWN].map(encodeURIComponent).join(",");
+    const { out, calls } = run(
+      "group/discover",
+      "{}",
+      {
+        [`/v1/groups?dids=${dids}`]: {
+          status: 200,
+          body: `{ groups = { { did = "${KNOWN}", handle = "known.example", status = "connected" } },
+            statuses = { ["${KNOWN}"] = "connected" } }`,
+        },
+      },
+      stub(cards),
+    );
+    expect(sent(calls)).toEqual([`get /v1/groups?dids=${dids}`]);
+    expect(resolved(calls)).toEqual([NEW]);
+    expect(out).toEqual({
+      groups: [
+        {
+          did: KNOWN,
+          handle: "known.example",
+          displayName: "Known",
+          description: "We do things",
+          avatar: { $type: "blob", mimeType: "image/png", size: 1 },
+          status: "connected",
+        },
+        { did: NEW, handle: "new.example", displayName: "New" },
+        { did: DOWN, unreachable: true },
+      ],
+    });
+  });
+
+  it("asks about at most 50 groups", () => {
+    const cards = `(function() local t = {} for i = 1, 60 do t[i] = { did = "did:plc:g" .. i } end return t end)()`;
+    const dids = Array.from({ length: 50 }, (_, i) => encodeURIComponent(`did:plc:g${i + 1}`)).join(",");
+    const { out, calls } = run(
+      "group/discover",
+      "{}",
+      { [`/v1/groups?dids=${dids}`]: { status: 200, body: "{ groups = {}, statuses = {} }" } },
+      stub(cards),
+    );
+    expect(sent(calls)).toEqual([`get /v1/groups?dids=${dids}`]);
+    expect(out.groups).toHaveLength(50);
+  });
+
+  it("answers no groups without asking the provisioner", () => {
+    const { out, calls } = run("group/discover", "{}", {}, stub("{}"));
+    expect(sent(calls)).toEqual([]);
+    expect(Object.keys(out.groups)).toEqual([]);
+  });
+
+  it("is GroupsUnavailable while the groups plugin isn't installed", () => {
+    const { out, calls } = run("group/discover", "{}");
+    expect(out.error).toBe("GroupsUnavailable");
+    expect(sent(calls)).toEqual([]);
+  });
+
+  it("is DiscoveryFailed when the caller's PDS won't list their groups", () => {
+    const { out, calls } = run("group/discover", "{}", {}, stub(`error("NOT_AUTHORIZED: scope")`));
+    expect(out.error).toBe("DiscoveryFailed");
+    expect(sent(calls)).toEqual([]);
+  });
+
+  it("passes the provisioner's refusals through", () => {
+    const { out } = run(
+      "group/discover",
+      "{}",
+      { [`/v1/groups?dids=${encodeURIComponent(KNOWN)}`]: { status: 503, body: `{ error = "GroupsUnavailable" }` } },
+      stub(`{ { did = "${KNOWN}" } }`),
+    );
+    expect(out.error).toBe("GroupsUnavailable");
   });
 });
