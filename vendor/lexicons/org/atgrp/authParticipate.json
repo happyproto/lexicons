@@ -1,0 +1,66 @@
+{
+  "lexicon": 1,
+  "id": "org.atgrp.authParticipate",
+  "defs": {
+    "main": {
+      "type": "permission-set",
+      "title": "Groups",
+      "detail": "View and interact with your groups.",
+      "description": "For personal sessions, acting as the user rather than the group.",
+      "permissions": [
+        {
+          "skey": "self",
+          "type": "permission",
+          "action": [
+            "read"
+          ],
+          "resource": "space",
+          "authority": "*",
+          "spaceType": "org.atgrp.meta"
+        },
+        {
+          "skey": "self",
+          "type": "permission",
+          "action": [
+            "read",
+            "create",
+            "update",
+            "delete"
+          ],
+          "resource": "space",
+          "authority": "*",
+          "spaceType": "org.atgrp.members",
+          "collection": [
+            "org.atgrp.confirmation"
+          ]
+        },
+        {
+          "skey": "self",
+          "type": "permission",
+          "action": [
+            "read"
+          ],
+          "manage": [
+            "create"
+          ],
+          "resource": "space",
+          "authority": "self",
+          "spaceType": "org.atgrp.inbox"
+        },
+        {
+          "aud": "*",
+          "lxm": [
+            "org.atgrp.requestJoin",
+            "org.atgrp.cancelJoinRequest",
+            "org.atgrp.leaveGroup",
+            "org.atgrp.mod.submitReport",
+            "org.atgrp.mod.submitAppeal",
+            "org.atgrp.mod.querySelfHistory"
+          ],
+          "type": "permission",
+          "resource": "rpc"
+        }
+      ]
+    }
+  }
+}
