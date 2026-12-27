@@ -24,6 +24,8 @@ const SCRIPTS: Record<string, string> = {};
 for (const name of [
   "group/list",
   "group/discover",
+  "group/listInvites",
+  "group/acceptInvite",
   "group/acceptMove",
   "group/declineMove",
   "server/cancelMove",
@@ -627,5 +629,151 @@ describe("group.discover", () => {
       stub(`{ { did = "${KNOWN}" } }`),
     );
     expect(out.error).toBe("GroupsUnavailable");
+  });
+});
+
+const INVITER = "did:plc:inviter";
+const STRANGER = "did:plc:stranger";
+const invitesStub = (invites: string, joined = `{ status = "admitted" }`, confirm = `{ uri = "at://x", cid = "c" }`) => `
+package.preload["happyview.groups"] = function()
+  return {
+    invites = function()
+      __calls[#__calls + 1] = { fn = "invites" }
+      return ${invites}
+    end,
+    group = function(did)
+      __calls[#__calls + 1] = { fn = "group", did = did }
+      return { did = did, display_name = "Inviter" }
+    end,
+    resolve = function(did)
+      __calls[#__calls + 1] = { fn = "resolve", did = did }
+      return { did = did, handle = "inviter.example" }
+    end,
+    join = function(did, options)
+      __calls[#__calls + 1] = { fn = "join", did = did, invite = options and options.invite }
+      return ${joined}
+    end,
+    confirm = function(did, created_at)
+      __calls[#__calls + 1] = { fn = "confirm", did = did, created_at = created_at }
+      return ${confirm}
+    end,
+  }
+end`;
+const fns = (calls: any[], fn: string) => calls.filter((c) => c.fn === fn);
+
+describe("group.listInvites", () => {
+  const inbox = `{
+    { uri = "at://inbox/${INVITER}/1", group = "${INVITER}", created_at = "2025-11-10T00:00:00Z", expires_at = "2026-01-01T00:00:00Z", message = "Join us" },
+    { uri = "at://inbox/${STRANGER}/1", group = "${STRANGER}", created_at = "2025-11-10T00:00:00Z" },
+    { uri = "at://inbox/${GROUP}/1", group = "${GROUP}", created_at = "2025-11-10T00:00:00Z" },
+    { uri = "at://inbox/${INVITER}/old", group = "${INVITER}", created_at = "2025-01-01T00:00:00Z", expires_at = "2025-02-01T00:00:00Z" },
+  }`;
+  const dids = [INVITER, STRANGER, GROUP].map(encodeURIComponent).join(",");
+
+  it("lists invites from known groups, and memberships waiting on a confirmation", () => {
+    const { out, calls } = run(
+      "group/listInvites",
+      "{}",
+      {
+        [`/v1/groups?dids=${dids}`]: {
+          status: 200,
+          body: `{ groups = {
+              { did = "${GROUP}", handle = "acme.example", name = "Acme", status = "connected", confirmed = false },
+              { did = "did:plc:done", status = "connected", confirmed = true },
+              { did = "did:plc:asked", status = "requested" },
+            },
+            statuses = { ["${INVITER}"] = "connected", ["${GROUP}"] = "connected" } }`,
+        },
+      },
+      invitesStub(inbox),
+    );
+    expect(sent(calls)).toEqual([`get /v1/groups?dids=${dids}`]);
+    expect(out).toEqual({
+      invites: [
+        { kind: "confirm", group: GROUP, handle: "acme.example", displayName: "Acme", status: "connected" },
+        {
+          kind: "invite",
+          group: INVITER,
+          uri: `at://inbox/${INVITER}/1`,
+          handle: "inviter.example",
+          displayName: "Inviter",
+          createdAt: "2025-11-10T00:00:00Z",
+          expiresAt: "2026-01-01T00:00:00Z",
+          message: "Join us",
+          status: "connected",
+        },
+      ],
+    });
+  });
+
+  it("still lists unconfirmed memberships without the groups plugin", () => {
+    const { out, calls } = run("group/listInvites", "{}", {
+      "/v1/groups": {
+        status: 200,
+        body: `{ groups = { { did = "${GROUP}", status = "connected", confirmed = false } } }`,
+      },
+    });
+    expect(sent(calls)).toEqual(["get /v1/groups"]);
+    expect(out.invites).toEqual([{ kind: "confirm", group: GROUP, status: "connected" }]);
+  });
+
+  it("lists no invites when the inbox can't be read", () => {
+    const { out } = run(
+      "group/listInvites",
+      "{}",
+      { "/v1/groups": { status: 200, body: "{ groups = {} }" } },
+      invitesStub(`error("NOT_AUTHORIZED: scope")`),
+    );
+    expect(Object.keys(out.invites)).toEqual([]);
+  });
+});
+
+describe("group.acceptInvite", () => {
+  const input = (extra = "") => `{ group = "${INVITER}", idempotencyKey = "${KEY}"${extra} }`;
+  const check = `/v1/groups/${encodeURIComponent(INVITER)}/check`;
+
+  it("redeems the invite, confirms, and asks the provisioner to sync the group", () => {
+    const { out, calls } = run(
+      "group/acceptInvite",
+      input(`, invite = "at://inbox/${INVITER}/1"`),
+      { [`post ${check}`]: { status: 200, body: `{ status = "connected" }` } },
+      invitesStub("{}"),
+    );
+    expect(out).toEqual({ status: "confirmed" });
+    expect(fns(calls, "join")).toEqual([{ fn: "join", did: INVITER, invite: `at://inbox/${INVITER}/1` }]);
+    expect(fns(calls, "confirm").map((c) => c.did)).toEqual([INVITER]);
+    expect(sent(calls)).toEqual([`post ${check}`]);
+  });
+
+  it("confirms a membership without an invite", () => {
+    const { out, calls } = run("group/acceptInvite", input(), {}, invitesStub("{}"));
+    expect(out).toEqual({ status: "confirmed" });
+    expect(fns(calls, "join")).toEqual([]);
+    expect(fns(calls, "confirm")).toHaveLength(1);
+  });
+
+  it("waits on a host that's still deciding, without confirming", () => {
+    const { out, calls } = run(
+      "group/acceptInvite",
+      input(`, invite = "at://inbox/${INVITER}/1"`),
+      {},
+      invitesStub("{}", `{ status = "pending" }`),
+    );
+    expect(out).toEqual({ status: "pending" });
+    expect(fns(calls, "confirm")).toEqual([]);
+  });
+
+  it("refuses a bad input, and reports a refused invite or confirmation", () => {
+    expect(run("group/acceptInvite", `{ group = "${INVITER}" }`).out.error).toBe("InvalidRequest");
+    expect(run("group/acceptInvite", input(`, invite = "at://inbox/someone-else/1"`), {}, invitesStub("{}")).out.error).toBe(
+      "InvalidRequest",
+    );
+    expect(run("group/acceptInvite", input()).out.error).toBe("GroupsUnavailable");
+    expect(
+      run("group/acceptInvite", input(`, invite = "at://inbox/${INVITER}/1"`), {}, invitesStub("{}", `error("InvalidInvite")`)).out.error,
+    ).toBe("InviteRefused");
+    expect(run("group/acceptInvite", input(), {}, invitesStub("{}", undefined, `error("NOT_AUTHORIZED")`)).out.error).toBe(
+      "ConfirmFailed",
+    );
   });
 });
