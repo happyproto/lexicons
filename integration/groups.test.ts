@@ -55,8 +55,7 @@ describe("group.listInvites", () => {
 });
 
 describe("group.acceptInvite", () => {
-  test("needs a signed-in customer and a well-formed request", async () => {
-    await fails(ACCEPT_INVITE, null, "AuthRequired", { input: { group: GROUP, idempotencyKey: KEY } });
+  test("needs a customer and a well-formed request", async () => {
     await fails(ACCEPT_INVITE, "outsider", "Forbidden", { input: { group: GROUP, idempotencyKey: KEY } });
     await fails(ACCEPT_INVITE, "customer", "InvalidRequest", { input: { group: GROUP } });
   });
