@@ -74,8 +74,8 @@ services:
 
   happyview:
     image: ${HAPPYVIEW_IMAGE:?set in integration/.env}:${HAPPYVIEW_VERSION:?set in integration/.env}
-    # PLUGIN_URLS is built from plugins.txt, the one list of plugins the
-    # infrastructure repo copies, so the two cannot drift.
+    # PLUGIN_URLS is built from plugins.txt, the same registry references
+    # api.happyproto.at installs.
     entrypoint:
       - /bin/sh
       - -c
@@ -114,6 +114,9 @@ services:
       TELEMETRY_COLLECTOR_URL: http://127.0.0.1:9/v1/snapshot
       FEATURE_SPACES_ENABLED: "true"
       JOB_WORKER_CONCURRENCY: "4"
+      # As api.happyproto.at sets it: a registry plugin the registry can't
+      # serve is read from its publisher's PDS.
+      PLUGIN_PDS_FALLBACK: "true"
     volumes:
       - ./plugins.txt:/plugins.txt:ro
       - caddy_data:/caddy-data:ro
