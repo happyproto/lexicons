@@ -263,9 +263,12 @@ until it is written again) and `at.happyproto.registry.changelogCache`
 
 ### Vendored lexicons
 
-`vendor/lexicons/` holds the upstream `software.release.*` lexicons, copied
-verbatim. They are deployed so HappyView subscribes to and indexes those
-collections, and never published: HappyProto does not own that authority.
+`vendor/lexicons/` holds the upstream `software.release.*` lexicons and the
+`org.atgrp.authParticipate` permission set, copied verbatim. The
+`software.release.*` ones are deployed so HappyView subscribes to and indexes
+those collections, and `org.atgrp.authParticipate` so HappyView can expand
+`include:org.atgrp.authParticipate` in the dashboard's sign-in scopes. None
+are published: HappyProto does not own those authorities.
 The `site.standard.*` lexicons are not deployed at all, since nothing indexes
 them and the record library skips validation for a collection with no
 lexicon.
