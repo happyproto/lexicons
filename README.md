@@ -108,8 +108,9 @@ itself under Lua 5.4 against stub modules, so it needs `lua` as well as `luac`.
 ### Integration tests
 
 `integration/` runs the generated scripts on a real HappyView, at the release
-in `integration/.env`, with the plugins in `integration/plugins.txt` (the list
-infrastructure copies for `api.happyproto.at`):
+in `integration/.env`, with the plugins in `integration/plugins.txt` (the registry references
+`api.happyproto.at` installs, kept in step with infrastructure's
+`happyview_plugins`):
 
 ```sh
 docker compose -f integration/compose.yml up -d --wait

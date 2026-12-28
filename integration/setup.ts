@@ -182,9 +182,10 @@ export async function removeMember(
 }
 
 /**
- * Every plugin in plugins.txt is installed and enabled, with the digest the
- * file pins. HappyView logs a plugin that fails to load and boots anyway, so
- * without this a bad entry surfaces as unrelated-looking script failures.
+ * Every plugin in plugins.txt is installed and enabled, at the registry
+ * version its reference names. HappyView logs a plugin that fails to load and
+ * boots anyway, so without this a bad entry surfaces as unrelated-looking
+ * script failures.
  */
 async function assertPlugins(apiKey: string): Promise<void> {
   const wanted = (await readFile("integration/plugins.txt", "utf8"))
@@ -192,8 +193,10 @@ async function assertPlugins(apiKey: string): Promise<void> {
     .map((line) => line.trim())
     .filter((line) => line && !line.startsWith("#"))
     .map((line) => {
-      const [id, , digest] = line.split("|");
-      return { id, sha256: digest?.replace(/^sha256:/, "") };
+      const [id, reference] = line.split("|");
+      const [did, pinned] = reference.split("/");
+      const [name, version] = pinned.split("@");
+      return { id, versionUri: `at://${did}/software.release.version/${name}:${version}` };
     });
   const { plugins } = await expectOk(
     await fetch(`${HAPPYVIEW_URL}/admin/plugins`, {
@@ -202,16 +205,17 @@ async function assertPlugins(apiKey: string): Promise<void> {
     "list plugins",
   );
   const problems: string[] = [];
-  for (const { id, sha256 } of wanted) {
-    const found = (plugins as { id: string; enabled: boolean; sha256?: string }[]).find(
-      (p) => p.id === id,
-    );
+  for (const { id, versionUri } of wanted) {
+    const found = (
+      plugins as { id: string; enabled: boolean; registry: { version_uri: string | null } | null }[]
+    ).find((p) => p.id === id);
     if (!found) {
       problems.push(`${id} is not installed`);
     } else if (!found.enabled) {
       problems.push(`${id} is installed but disabled`);
-    } else if (found.sha256 !== sha256) {
-      problems.push(`${id} has digest ${found.sha256}, plugins.txt pins ${sha256}`);
+    } else if (found.registry?.version_uri !== versionUri) {
+      const installed = found.registry?.version_uri ?? "no registry version";
+      problems.push(`${id} is installed at ${installed}, plugins.txt names ${versionUri}`);
     }
   }
   if (problems.length > 0) {
