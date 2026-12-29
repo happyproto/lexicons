@@ -251,7 +251,7 @@ never a redirect to the publisher.
 | `registry.copy-version` | fetches each blob of a version's artifact with `com.atproto.sync.getBlob` from the PDS the publisher's DID document names, and keeps it only if it hashes to the declared CID |
 | `registry.fetch-publication` | caches the publication the sidecar pins, if its CID matches, and copies its icon |
 | `registry.fetch-changelog` | caches a version's changelog document; `getVersion` refreshes it at most once an hour |
-| `registry.backfill-project` | queued when a sidecar is first stored or written again after a delete: lists the project's records on the publisher's PDS (`com.atproto.repo.listRecords`, up to 20 pages per collection) and stores, with `happyview.record.save_local` and the CID the PDS gave, each one its indexer would have taken, in the order project, manifests, versions, channels, statuses, writing the state the indexers would. Records already indexed are left alone, so it can run again |
+| `registry.backfill-project` | queued when a sidecar is first stored or written again after a delete: lists the project's records on the publisher's PDS (`com.atproto.repo.listRecords`, up to 20 pages per collection) and stores, with `happyview.record.save_local` and the CID the PDS gave, each one its indexer would have taken, in the order project, manifests, versions, channels, statuses, writing the state the indexers would. A record `save_local` refuses as invalid for its lexicon is listed as refused, with the reason, and the job goes on. Records already indexed are left alone, so it can run again |
 
 What the registry derives is written with `save_local` under `HAPPYPROTO_DID`
 in collections that are deliberately not registered as lexicons, so nobody can

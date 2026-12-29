@@ -155,6 +155,8 @@ end
 package.preload["happyview.record"] = function()
   return {
     save_local = function(collection, rkey, body, did, opts)
+      local failure = __save_error and __save_error(collection, body)
+      if failure then error(failure) end
       local cid = opts and opts.cid
       __calls[#__calls + 1] = { fn = "save_local", collection = collection, rkey = rkey, did = did, cid = cid }
       local uri = "at://" .. did .. "/" .. collection .. "/" .. rkey
@@ -411,6 +413,30 @@ end`;
     expect(indexed[PROJECT_URI]).toBeUndefined();
     expect(calls.filter((c) => c.fn === "delete_local").map((c) => c.uri)).toEqual([PROJECT_URI]);
     expect(jobsOf(calls, "registry.copy-version")).toEqual([]);
+  });
+
+  it("refuses a record the record plugin finds invalid, and stores the rest", () => {
+    const { out, indexed } = run(
+      FLOW,
+      String.raw`__save_error = function(collection, body)
+        if collection == "software.release.channel" and body.name == nil then
+          return "happyview-record.save_local: Plugin returned error: INVALID_RECORD - missing required field(s): name"
+        end
+      end`,
+    );
+    expect(out.backfills[0].error).toBeUndefined();
+    expect(indexed[CHANNEL_URI]).toBeUndefined();
+    expect(indexed[VERSION_URI]).toBeDefined();
+    expect(indexed[STATUS_URI]).toBeDefined();
+    expect(out.backfills[0].refused.find((r: any) => r.uri === CHANNEL_URI).reason).toBe(
+      "the record does not match its lexicon: missing required field(s): name",
+    );
+  });
+
+  it("raises, to be retried, when the record plugin fails for any other reason", () => {
+    const { out, indexed } = run(FLOW, `__save_error = function() return "database is locked" end`);
+    expect(out.backfills[0].error).toContain("database is locked");
+    expect(indexed[PROJECT_URI]).toBeUndefined();
   });
 
   it("does nothing, and does not retry, when the publisher's repo has no project yet", () => {
