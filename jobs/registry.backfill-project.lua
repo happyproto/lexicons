@@ -97,7 +97,16 @@ function handle(input, ctx)
       return false
     end
     local _, _, rkey = parse_uri(entry.uri)
-    local written = record.save_local(collection, rkey, entry.value, did, { cid = entry.cid })
+    local saved, written = pcall(record.save_local, collection, rkey, entry.value, did, { cid = entry.cid })
+    if not saved then
+      -- save_local checks the lexicon, which some records the indexers take predate.
+      local invalid = tostring(written):match("INVALID_RECORD %- ([^\n]+)")
+      if not invalid then error(written, 0) end
+      local reason = "the record does not match its lexicon: " .. invalid
+      refused[#refused + 1] = { uri = entry.uri, reason = reason }
+      log.info("registry: backfill refused a record", { uri = entry.uri, reason = reason })
+      return false
+    end
     -- A record plugin from before `opts.cid` ignores it and stores the row
     -- with no CID, which no strongRef could ever verify: the version or
     -- channel pinning it would be refused for good. Such a row is taken
