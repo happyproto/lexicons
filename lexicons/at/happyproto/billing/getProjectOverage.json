@@ -49,6 +49,11 @@
               "minimum": 0,
               "description": "This period's overage so far, in US cents, rounded down."
             },
+            "storageCents": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "The part of spentCents that's storage past the plan (getStorage)."
+            },
             "period": {
               "type": "ref",
               "ref": "#period"

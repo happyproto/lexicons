@@ -542,6 +542,59 @@ describe("server.getRecordsUsage", () => {
   });
 });
 
+describe("server.getStorage", () => {
+  const path = `/v1/tenants/${RUNNING_ID}/storage`;
+
+  test("reads the caller's own instance's storage, in the lexicon's shape", async () => {
+    await provisioner.script("GET", path, 200, {
+      included_gb: 5,
+      limit: { mode: "custom", gb: 12 },
+      max_gb: 250,
+      used_bytes: 7516192768,
+      used_at: "2027-03-04T10:00:00Z",
+      price_usd_per_gb_second: "0.00000006",
+      overage: {
+        enabled: true,
+        charged_from: "2027-02-01T00:00:00Z",
+        period: { start: "2027-03-01T00:00:00Z", end: "2027-04-01T00:00:00Z" },
+        gb_seconds: 1000000,
+        billable_gb_seconds: 900000,
+        cents: 5,
+        charged_cents: 5,
+        extra: "never passed on",
+      },
+    });
+    const out = await ok(server("getStorage"), "customer", { params: { id: RUNNING_ID } });
+    expect(out).toEqual({
+      includedGb: 5,
+      limit: { mode: "custom", gb: 12 },
+      maxGb: 250,
+      usedBytes: 7516192768,
+      usedAt: "2027-03-04T10:00:00Z",
+      pricePerGbSecondUsd: "0.00000006",
+      overage: {
+        enabled: true,
+        chargedFrom: "2027-02-01T00:00:00Z",
+        period: { start: "2027-03-01T00:00:00Z", end: "2027-04-01T00:00:00Z" },
+        gbSeconds: 1000000,
+        billableGbSeconds: 900000,
+        cents: 5,
+        chargedCents: 5,
+      },
+    });
+  });
+
+  test("someone else's instance is NotFound, and its storage is never read", async () => {
+    await fails(server("getStorage"), "customer", "NotFound", { params: { id: SOMEONE_ELSES_ID } });
+    const reads = (await provisioner.requests()).filter((r) => r.path.endsWith("/storage"));
+    expect(reads).toEqual([]);
+  });
+
+  test("is Forbidden to non-customers", async () => {
+    await fails(server("getStorage"), "outsider", "Forbidden", { params: { id: RUNNING_ID } });
+  });
+});
+
 describe("server.getAccountRecordsUsage", () => {
   test("reads the caller's instances' totals, as the caller", async () => {
     await provisioner.script("GET", "/v1/account/records-usage", 200, {
