@@ -79,6 +79,14 @@
                 "project"
               ]
             },
+            "billingLapsed": {
+              "type": "boolean",
+              "description": "Whether a project subscription it pays is past due or unpaid, which the best status can hide."
+            },
+            "billingProfile": {
+              "type": "ref",
+              "ref": "#billingProfile"
+            },
             "orgs": {
               "type": "array",
               "items": {
@@ -388,6 +396,28 @@
         },
         "notified": {
           "type": "boolean"
+        }
+      }
+    },
+    "billingProfile": {
+      "type": "object",
+      "description": "The customer that per-project subscriptions bill.",
+      "required": [
+        "customerId"
+      ],
+      "properties": {
+        "provider": {
+          "type": "string",
+          "knownValues": [
+            "stripe_mp",
+            "paddle"
+          ]
+        },
+        "livemode": {
+          "type": "boolean"
+        },
+        "customerId": {
+          "type": "string"
         }
       }
     }

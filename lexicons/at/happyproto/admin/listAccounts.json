@@ -137,6 +137,10 @@
         "billingModel": {
           "type": "string"
         },
+        "billingLapsed": {
+          "type": "boolean",
+          "description": "Whether a project subscription it pays is past due or unpaid, which the best status can hide."
+        },
         "holdReason": {
           "type": "string"
         },

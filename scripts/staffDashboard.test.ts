@@ -169,6 +169,8 @@ const ACCOUNT = {
   },
   billing_status: "active",
   billing_model: "project",
+  billing_lapsed: true,
+  billing_profile: { provider: "stripe_mp", livemode: false, customer_id: "cus_profile" },
   suspension: null,
   orgs: [{ did: ORG, handle: "team.example", name: "Team", status: "connected", roles: ["admin"], confirmed: true, projects: 1 }],
   projects: [
@@ -357,14 +359,15 @@ describe("staff dashboard scripts", () => {
 
   it("listAccounts maps each customer and their projects", () => {
     const body = {
-      accounts: [{ did: "did:plc:alice", email: null, email_confirmed: null, cohort: "closed_beta", created_at: "2026-11-01T12:00:00Z", suspended: false, billing_status: null, billing_model: "account", hold_reason: null, orgs: 1, projects: [PROJECT, { ...PROJECT, slug: "alice-two", billing_status: "past_due" }] }],
+      accounts: [{ did: "did:plc:alice", email: null, email_confirmed: null, cohort: "closed_beta", created_at: "2026-11-01T12:00:00Z", suspended: false, billing_status: null, billing_model: "account", billing_lapsed: false, hold_reason: null, orgs: 1, projects: [PROJECT, { ...PROJECT, slug: "alice-two", billing_status: "past_due" }] }],
       truncated: false,
     };
     const { out } = run("listAccounts", {}, { "/v1/admin/accounts": { body } });
     valid("listAccounts", out);
     expect(out.accounts[0].billingStatus).toBe("none");
     expect(out.accounts[0].email).toBeUndefined();
-    expect(out.accounts[0].projects[0]).toEqual({ id: ID, slug: "alice-app", observedState: "running", plan: "small", host: "tenant-1", billingStatus: "none" });
+    expect(out.accounts[0].billingLapsed).toBe(false);
+    expect(out.accounts[0].projects[0]).toEqual({ id: ID, slug: "alice-app", observedState: "running", plan: "small", host: "tenant-1" });
     expect(out.accounts[0].projects[1].billingStatus).toBe("past_due");
   });
 
@@ -376,6 +379,12 @@ describe("staff dashboard scripts", () => {
     expect(out.billing.customerId).toBe("cus_test");
     expect(out.billingStatus).toBe("active");
     expect(out.billingModel).toBe("project");
+    expect(out.billingLapsed).toBe(true);
+    expect(out.billingProfile).toEqual({ provider: "stripe_mp", livemode: false, customerId: "cus_profile" });
+    const { billing_status: _s, billing_lapsed: _l, billing_profile: _p, ...older } = ACCOUNT;
+    const before = run("getCustomer", { did: "did:plc:alice" }, { [path]: { body: { account: older } } }).out;
+    valid("getCustomer", before);
+    expect([before.billingStatus, before.billingLapsed, before.billingProfile]).toEqual([undefined, undefined, undefined]);
     expect(out.projects[1].org).toBe(ORG);
     expect(out.projects.map((p: { memberOnly: boolean }) => p.memberOnly)).toEqual([false, true]);
     expect(out.capacityWait).toEqual({ plan: "large", kind: "create", queuedAt: "2026-12-26T00:00:00Z", notified: false });
