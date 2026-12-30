@@ -211,6 +211,42 @@
           "type": "ref",
           "ref": "#usage",
           "description": "Its latest metered hour. Absent when it has none yet: never zeros."
+        },
+        "publicUrl": {
+          "type": "string",
+          "format": "uri"
+        },
+        "billing": {
+          "type": "object",
+          "required": [
+            "status",
+            "comped"
+          ],
+          "properties": {
+            "status": {
+              "type": "string",
+              "description": "none when it has no subscription of its own."
+            },
+            "comped": {
+              "type": "boolean"
+            }
+          }
+        },
+        "recordsMonth": {
+          "type": "object",
+          "required": [
+            "live",
+            "backfill"
+          ],
+          "properties": {
+            "live": {
+              "type": "integer"
+            },
+            "backfill": {
+              "type": "integer"
+            }
+          },
+          "description": "Records delivered this calendar month. Absent when none were reported."
         }
       }
     },
@@ -253,6 +289,21 @@
         "emailConfirmed": {
           "type": "boolean",
           "description": "Whether the owner's PDS says the address is confirmed. Present only with email."
+        },
+        "kind": {
+          "type": "string",
+          "knownValues": [
+            "person",
+            "personal",
+            "org"
+          ],
+          "description": "Who owns it: a person, their personal group, or an org."
+        },
+        "orgHandle": {
+          "type": "string"
+        },
+        "orgName": {
+          "type": "string"
         }
       }
     },

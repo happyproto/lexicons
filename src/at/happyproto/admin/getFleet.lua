@@ -62,6 +62,15 @@ local function fleet_tenant(t)
       partial = u.partial == true,
     }
   end
+  local billing
+  if type(t.billing) == "table" and type(t.billing.status) == "string" then
+    billing = { status = t.billing.status, comped = t.billing.comped == true }
+  end
+  local records_month
+  local r = t.records_month
+  if type(r) == "table" and type(r.live) == "number" and type(r.backfill) == "number" then
+    records_month = { live = r.live, backfill = r.backfill }
+  end
   return {
     id = t.id,
     slug = t.slug,
@@ -80,8 +89,14 @@ local function fleet_tenant(t)
       did = owner.did,
       email = email,
       emailConfirmed = email_confirmed,
+      kind = shown(owner.kind),
+      orgHandle = shown(owner.org_handle),
+      orgName = shown(owner.org_name),
     },
     usage = usage,
+    publicUrl = shown(t.public_url),
+    billing = billing,
+    recordsMonth = records_month,
   }
 end
 

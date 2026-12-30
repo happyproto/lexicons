@@ -1,0 +1,248 @@
+{
+  "lexicon": 1,
+  "id": "at.happyproto.admin.getCollection",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "One collection: its size and share of the store, daily record counts over 90 days, and the projects indexing it. Staff only.",
+      "parameters": {
+        "type": "params",
+        "required": [
+          "nsid"
+        ],
+        "properties": {
+          "nsid": {
+            "type": "string",
+            "format": "nsid"
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "collection"
+          ],
+          "properties": {
+            "collection": {
+              "type": "ref",
+              "ref": "#collection"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "AuthRequired",
+          "description": "This endpoint requires an authenticated caller."
+        },
+        {
+          "name": "InvalidRequest",
+          "description": "An input is missing or malformed, or the provisioner refused the request as malformed."
+        },
+        {
+          "name": "Forbidden",
+          "description": "The caller is not HappyProto staff, or the provisioner does not know them as staff."
+        },
+        {
+          "name": "NotFound",
+          "description": "Passed through from the provisioner: the store has never indexed this collection."
+        },
+        {
+          "name": "InvalidSlug",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "SlugTaken",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "NotEntitled",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "InstanceLimit",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "NoCapacity",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "OperationInProgress",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "AccountSuspended",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "PlanNotOffered",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "InsufficientRole",
+          "description": "The caller's role in the project's group is short of what this needs."
+        },
+        {
+          "name": "GroupStale",
+          "description": "Passed through from the provisioner: the project's group's roles couldn't be confirmed recently. Try again shortly."
+        },
+        {
+          "name": "GroupUnreachable",
+          "description": "Passed through from the provisioner: the project's group's host didn't answer, so its roles couldn't be confirmed."
+        },
+        {
+          "name": "GroupDisconnected",
+          "description": "Passed through from the provisioner: the project's group is disconnected, so the project is read-only."
+        },
+        {
+          "name": "Upstream",
+          "description": "The provisioner is unreachable, not configured, or answered with an error it does not explain to callers."
+        }
+      ]
+    },
+    "collection": {
+      "type": "object",
+      "required": [
+        "nsid",
+        "current",
+        "trend",
+        "projects"
+      ],
+      "properties": {
+        "nsid": {
+          "type": "string",
+          "format": "nsid"
+        },
+        "hour": {
+          "type": "string",
+          "format": "datetime"
+        },
+        "records": {
+          "type": "integer"
+        },
+        "subscribers": {
+          "type": "integer"
+        },
+        "crawl": {
+          "type": "string"
+        },
+        "configured": {
+          "type": "boolean"
+        },
+        "current": {
+          "type": "boolean",
+          "description": "Whether it is in the latest snapshot."
+        },
+        "shareBasisPoints": {
+          "type": "integer",
+          "description": "Its share of the store's records, in hundredths of a percent."
+        },
+        "estimatedBytes": {
+          "type": "integer"
+        },
+        "growthPerDay": {
+          "type": "integer",
+          "description": "The median daily change over the last two weeks."
+        },
+        "trend": {
+          "type": "array",
+          "items": {
+            "type": "ref",
+            "ref": "#day"
+          }
+        },
+        "projects": {
+          "type": "object",
+          "required": [
+            "items"
+          ],
+          "properties": {
+            "hour": {
+              "type": "string",
+              "format": "datetime"
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#project"
+              }
+            }
+          }
+        }
+      }
+    },
+    "day": {
+      "type": "object",
+      "required": [
+        "day",
+        "records"
+      ],
+      "properties": {
+        "day": {
+          "type": "string",
+          "description": "YYYY-MM-DD."
+        },
+        "records": {
+          "type": "integer"
+        }
+      }
+    },
+    "project": {
+      "type": "object",
+      "required": [
+        "id",
+        "slug",
+        "deleted"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "slug": {
+          "type": "string"
+        },
+        "ownerDid": {
+          "type": "string",
+          "format": "did"
+        },
+        "payerDid": {
+          "type": "string",
+          "format": "did"
+        },
+        "org": {
+          "type": "object",
+          "required": [],
+          "properties": {
+            "handle": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          }
+        },
+        "plan": {
+          "type": "string"
+        },
+        "observedState": {
+          "type": "string"
+        },
+        "host": {
+          "type": "string"
+        },
+        "deleted": {
+          "type": "boolean"
+        },
+        "since": {
+          "type": "string",
+          "format": "datetime",
+          "description": "The first snapshot it was indexing it in."
+        }
+      }
+    }
+  }
+}
