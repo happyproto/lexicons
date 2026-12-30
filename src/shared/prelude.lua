@@ -374,18 +374,22 @@ local log = require("internal.logging")
 --- The transport message is fixed text, safe to show; the cause is logged.
 ---
 --- `caller_did` false sends no X-Actor-Did, for the provisioner's token-only
---- /v1/public routes; left out, it is the caller's, and none refuses.
+--- /v1/public routes; left out, it is the caller's, and none refuses. Any
+--- other value raises, so no script can act as a DID of its choosing.
 local function provisioner(ctx, method, path, body, idempotency_key, extra_headers, caller_did)
   local env = ctx.env or {}
   local base, token = env.PROVISIONER_URL, env.PROVISIONER_TOKEN
   if not base or base == "" or not token or token == "" then
     return nil, "provisioner not configured"
   end
+  if caller_did ~= nil and caller_did ~= false then
+    error("provisioner: caller_did must be nil or false")
+  end
   if caller_did == nil then
     caller_did = ctx.caller_did
-  end
-  if caller_did ~= false and (not caller_did or caller_did == "") then
-    return nil, "no caller to act as"
+    if not caller_did or caller_did == "" then
+      return nil, "no caller to act as"
+    end
   end
   -- Required here, not at file scope: the chunk is near Lua's 200 locals.
   local send = require("happyview.http")[string.lower(tostring(method))]
