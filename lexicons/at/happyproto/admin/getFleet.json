@@ -304,6 +304,11 @@
         },
         "orgName": {
           "type": "string"
+        },
+        "payer": {
+          "type": "string",
+          "format": "did",
+          "description": "Who pays: a personal group's person, or the group itself."
         }
       }
     },

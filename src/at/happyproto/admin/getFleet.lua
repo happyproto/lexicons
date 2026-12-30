@@ -89,6 +89,7 @@ local function fleet_tenant(t)
       did = owner.did,
       email = email,
       emailConfirmed = email_confirmed,
+      payer = shown(owner.payer),
       kind = shown(owner.kind),
       orgHandle = shown(owner.org_handle),
       orgName = shown(owner.org_name),

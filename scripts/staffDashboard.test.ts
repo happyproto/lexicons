@@ -473,7 +473,7 @@ describe("staff dashboard scripts", () => {
       "/v1/admin/tenants": { body: { tenants: [tenant, { ...tenant, id: "a0000000-0000-4000-8000-000000000009", slug: "old", records_month: null, billing: null }] } },
     });
     valid("getFleet", out);
-    expect(out.tenants[0].owner).toMatchObject({ kind: "org", orgHandle: "team.example", orgName: "Team" });
+    expect(out.tenants[0].owner).toMatchObject({ payer: "did:plc:alice", kind: "org", orgHandle: "team.example", orgName: "Team" });
     expect(out.tenants[0].billing).toEqual({ status: "active", comped: false });
     expect(out.tenants[0].recordsMonth).toEqual({ live: 10, backfill: 5 });
     expect(out.tenants[1].recordsMonth).toBeUndefined();
