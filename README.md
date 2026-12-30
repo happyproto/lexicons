@@ -274,6 +274,16 @@ The `site.standard.*` lexicons are not deployed at all, since nothing indexes
 them and the record library skips validation for a collection with no
 lexicon.
 
+## Network store stats
+
+`at.happyproto.store.listCollections` takes no gate: happyproto.at's public
+stats page reads it, signed out. It calls the provisioner's
+`GET /v1/public/collections`, the one kind of route `provisioner()` reaches
+without a caller (`caller_did` passed as `false`, so no `X-Actor-Did`). The
+provisioner chooses which collections are listed and sends only their records
+and daily trend, and the script passes nothing else on, not even a
+provisioner error's text.
+
 ## Deployment
 
 Push to `main` deploys. Pull requests lint and then dry-run, so a review shows
