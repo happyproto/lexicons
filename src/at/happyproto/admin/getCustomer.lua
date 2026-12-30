@@ -126,6 +126,8 @@ function handle(input, ctx)
     emailConfirmed = flag(a.email_confirmed),
     suspension = suspension,
     billing = billing(a.billing),
+    billingStatus = text_or_nil(a.billing_status) or "none",
+    billingModel = text_or_nil(a.billing_model),
     orgs = list(a.orgs, org),
     projects = list(a.projects, project),
     deletedProjects = list(a.deleted_projects, deleted),

@@ -48,7 +48,12 @@ end
 
 local function day(d)
   if type(d) ~= "table" or type(d.day) ~= "string" or type(d.records) ~= "number" then return nil end
-  return { day = d.day, records = number_or_nil(d.records) }
+  return {
+    day = d.day,
+    records = number_or_nil(d.records),
+    subscribers = number_or_nil(d.subscribers),
+    crawl = text_or_nil(d.crawl),
+  }
 end
 
 function handle(input, ctx)

@@ -29,6 +29,7 @@ local function project(p)
     observedState = text_or_nil(p.observed_state),
     plan = text_or_nil(p.plan),
     host = text_or_nil(p.host),
+    billingStatus = text_or_nil(p.billing_status) or "none",
     org = text_or_nil(p.org),
   }
 end

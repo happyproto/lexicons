@@ -161,7 +161,6 @@ function handle(input, ctx)
   local recs = nil
   if type(t.records) == "table" then
     recs = records.public(t.records)
-    recs.days = nil
   end
   local cols = type(t.collections) == "table" and t.collections or {}
 
@@ -172,6 +171,7 @@ function handle(input, ctx)
       publicUrl = text_or_nil(t.public_url),
       platformHostname = text_or_nil(t.platform_hostname),
       version = text_or_nil(t.happyview_version),
+      versionLabel = text_or_nil(t.version_label),
       desiredState = text_or_nil(t.desired_state),
       observedState = text_or_nil(t.observed_state),
       routed = t.routed == true,

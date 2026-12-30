@@ -188,6 +188,12 @@
         },
         "records": {
           "type": "integer"
+        },
+        "subscribers": {
+          "type": "integer"
+        },
+        "crawl": {
+          "type": "string"
         }
       }
     },

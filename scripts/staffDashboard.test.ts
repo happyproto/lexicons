@@ -167,6 +167,8 @@ const ACCOUNT = {
     hold: null,
     discount_stage: null,
   },
+  billing_status: "active",
+  billing_model: "project",
   suspension: null,
   orgs: [{ did: ORG, handle: "team.example", name: "Team", status: "connected", roles: ["admin"], confirmed: true, projects: 1 }],
   projects: [
@@ -182,7 +184,8 @@ const TENANT = {
   slug: "team-app",
   public_url: "https://team-app.hpy.at",
   platform_hostname: "team-app.hpy.at",
-  happyview_version: "3.0.0",
+  happyview_version: "0123456789abcdef0123456789abcdef01234567",
+  version_label: "3.0.0-alpha.59",
   desired_state: "running",
   observed_state: "running",
   routed: true,
@@ -250,6 +253,7 @@ const TENANT = {
     overage_usd: null,
     capped_days: ["2026-12-03"],
     projected_month_end: { live: 20, backfill: 10 },
+    days: [{ day: "2026-12-01", live: 10, backfill: 5, store_pass: 0, retry: 0, unknown: 0, billable_live: 10, capped: false, gap: false }],
     source: "tenant_ingest",
   },
 };
@@ -267,7 +271,7 @@ const COLLECTION = {
   growth_per_day: 85.5,
   trend: [
     { day: "2026-12-20", records: 1000 },
-    { day: "2026-12-27", records: 1600 },
+    { day: "2026-12-27", records: 1600, subscribers: 2, crawl: "done" },
   ],
   projects: {
     hour: "2026-12-27T10:00:00Z",
@@ -353,14 +357,15 @@ describe("staff dashboard scripts", () => {
 
   it("listAccounts maps each customer and their projects", () => {
     const body = {
-      accounts: [{ did: "did:plc:alice", email: null, email_confirmed: null, cohort: "closed_beta", created_at: "2026-11-01T12:00:00Z", suspended: false, billing_status: null, billing_model: "account", hold_reason: null, orgs: 1, projects: [PROJECT] }],
+      accounts: [{ did: "did:plc:alice", email: null, email_confirmed: null, cohort: "closed_beta", created_at: "2026-11-01T12:00:00Z", suspended: false, billing_status: null, billing_model: "account", hold_reason: null, orgs: 1, projects: [PROJECT, { ...PROJECT, slug: "alice-two", billing_status: "past_due" }] }],
       truncated: false,
     };
     const { out } = run("listAccounts", {}, { "/v1/admin/accounts": { body } });
     valid("listAccounts", out);
     expect(out.accounts[0].billingStatus).toBe("none");
     expect(out.accounts[0].email).toBeUndefined();
-    expect(out.accounts[0].projects[0]).toEqual({ id: ID, slug: "alice-app", observedState: "running", plan: "small", host: "tenant-1" });
+    expect(out.accounts[0].projects[0]).toEqual({ id: ID, slug: "alice-app", observedState: "running", plan: "small", host: "tenant-1", billingStatus: "none" });
+    expect(out.accounts[0].projects[1].billingStatus).toBe("past_due");
   });
 
   it("getCustomer maps the account, billing, orgs and projects, and encodes the DID", () => {
@@ -369,6 +374,8 @@ describe("staff dashboard scripts", () => {
     valid("getCustomer", out);
     expect(urls).toEqual([BASE + path]);
     expect(out.billing.customerId).toBe("cus_test");
+    expect(out.billingStatus).toBe("active");
+    expect(out.billingModel).toBe("project");
     expect(out.projects[1].org).toBe(ORG);
     expect(out.projects.map((p: { memberOnly: boolean }) => p.memberOnly)).toEqual([false, true]);
     expect(out.capacityWait).toEqual({ plan: "large", kind: "create", queuedAt: "2026-12-26T00:00:00Z", notified: false });
@@ -411,7 +418,8 @@ describe("staff dashboard scripts", () => {
     expect(out.instance.owner).toEqual({ did: ORG, kind: "org", handle: "team.example", name: "Team" });
     expect(out.instance.billing.pendingPlan).toEqual({ plan: "medium", at: "2027-01-01T00:00:00Z" });
     expect(out.instance.records.cappedDays).toEqual(["2026-12-03"]);
-    expect(out.instance.records.days).toBeUndefined();
+    expect(out.instance.records.days[0]).toMatchObject({ day: "2026-12-01", live: 10, billableLive: 10 });
+    expect(out.instance.versionLabel).toBe("3.0.0-alpha.59");
     expect(out.instance.servedPlan).toBeUndefined();
     expect(out.instance.storage).toEqual({ uncapped: false });
 
@@ -436,11 +444,12 @@ describe("staff dashboard scripts", () => {
       hour: "2026-12-27T10:00:00Z",
       total_records: 2000,
       database_bytes: 2000000,
-      collections: [{ nsid: "app.example.post", records: 1600, subscribers: 2, crawl: "done", configured: true, growth_7d: 600, estimated_bytes: 1600000 }],
+      collections: [{ nsid: "app.example.post", records: 1600, subscribers: 2, crawl: "done", configured: true, growth_7d: 600, estimated_bytes: 1600000, trend: [{ day: "2026-12-20", records: 1000 }, { day: "bad" }] }],
     };
     const { out } = run("listCollections", {}, { "/v1/admin/collections": { body } });
     valid("listCollections", out);
     expect(out.collections[0].growth7d).toBe(600);
+    expect(out.collections[0].trend).toEqual([{ day: "2026-12-20", records: 1000 }]);
   });
 
   it("getCollection rounds its share and growth to whole numbers", () => {
@@ -449,6 +458,7 @@ describe("staff dashboard scripts", () => {
     valid("getCollection", out);
     expect(out.collection.shareBasisPoints).toBe(8000);
     expect(out.collection.growthPerDay).toBe(86);
+    expect(out.collection.trend[1]).toEqual({ day: "2026-12-27", records: 1600, subscribers: 2, crawl: "done" });
     expect(out.collection.projects.items[0].org).toEqual({ handle: "team.example", name: "Team" });
     expect(run("getCollection", { nsid: "not an nsid" }, {}).out.error).toBe("InvalidRequest");
   });
