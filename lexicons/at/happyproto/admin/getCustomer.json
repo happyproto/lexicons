@@ -279,6 +279,7 @@
       "required": [
         "id",
         "slug",
+        "memberOnly",
         "billingStatus",
         "comped"
       ],
@@ -297,6 +298,10 @@
           "type": "string",
           "format": "did",
           "description": "The org that owns it. Absent for their own."
+        },
+        "memberOnly": {
+          "type": "boolean",
+          "description": "An org project they're a member of, not an admin."
         },
         "observedState": {
           "type": "string"
