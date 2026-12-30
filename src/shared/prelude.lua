@@ -372,13 +372,19 @@ local log = require("internal.logging")
 --- caller assertion).
 ---
 --- The transport message is fixed text, safe to show; the cause is logged.
-local function provisioner(ctx, method, path, body, idempotency_key, extra_headers)
+---
+--- `caller_did` false sends no X-Actor-Did, for the provisioner's token-only
+--- /v1/public routes; left out, it is the caller's, and none refuses.
+local function provisioner(ctx, method, path, body, idempotency_key, extra_headers, caller_did)
   local env = ctx.env or {}
   local base, token = env.PROVISIONER_URL, env.PROVISIONER_TOKEN
   if not base or base == "" or not token or token == "" then
     return nil, "provisioner not configured"
   end
-  if not ctx.caller_did or ctx.caller_did == "" then
+  if caller_did == nil then
+    caller_did = ctx.caller_did
+  end
+  if caller_did ~= false and (not caller_did or caller_did == "") then
     return nil, "no caller to act as"
   end
   -- Required here, not at file scope: the chunk is near Lua's 200 locals.
@@ -389,10 +395,10 @@ local function provisioner(ctx, method, path, body, idempotency_key, extra_heade
 
   -- The token travels as a header, never in the URL, so it stays out of any
   -- proxy or access log that records request lines.
-  local headers = {
-    ["Authorization"] = "Bearer " .. token,
-    ["X-Actor-Did"] = ctx.caller_did,
-  }
+  local headers = { ["Authorization"] = "Bearer " .. token }
+  if caller_did then
+    headers["X-Actor-Did"] = caller_did
+  end
   if idempotency_key ~= nil then
     headers["Idempotency-Key"] = idempotency_key
   end

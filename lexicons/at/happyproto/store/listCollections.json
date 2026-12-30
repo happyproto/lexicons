@@ -1,0 +1,88 @@
+{
+  "lexicon": 1,
+  "id": "at.happyproto.store.listCollections",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "The network store's records, and its collections past the public floor, largest first, from the latest hourly snapshot. Anyone may call it.",
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "collections"
+          ],
+          "properties": {
+            "hour": {
+              "type": "string",
+              "format": "datetime",
+              "description": "The snapshot's hour. Absent before the first."
+            },
+            "totalRecords": {
+              "type": "integer",
+              "description": "Every record the store holds, listed collections or not."
+            },
+            "minRecords": {
+              "type": "integer",
+              "description": "The fewest records a listed collection has."
+            },
+            "collections": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#collection"
+              }
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "Upstream",
+          "description": "The provisioner is unreachable, not configured, or answered with an error."
+        }
+      ]
+    },
+    "collection": {
+      "type": "object",
+      "required": [
+        "nsid",
+        "records",
+        "trend"
+      ],
+      "properties": {
+        "nsid": {
+          "type": "string",
+          "format": "nsid"
+        },
+        "records": {
+          "type": "integer"
+        },
+        "trend": {
+          "type": "array",
+          "description": "Its records each day of the last 90, oldest first.",
+          "items": {
+            "type": "ref",
+            "ref": "#day"
+          }
+        }
+      }
+    },
+    "day": {
+      "type": "object",
+      "required": [
+        "day",
+        "records"
+      ],
+      "properties": {
+        "day": {
+          "type": "string",
+          "description": "UTC date, YYYY-MM-DD."
+        },
+        "records": {
+          "type": "integer"
+        }
+      }
+    }
+  }
+}

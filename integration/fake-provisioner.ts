@@ -1490,12 +1490,15 @@ const server = Bun.serve({
       body,
     });
 
-    // The real provisioner's Actor extractor: both or nothing.
+    // The real provisioner's Actor extractor: both or nothing. /v1/public
+    // routes take the token alone (its Gateway extractor).
     if (req.headers.get("authorization") !== `Bearer ${TOKEN}`) {
       return error(401, "Unauthorized", "missing or invalid bearer token");
     }
     const actor = req.headers.get("x-actor-did");
-    if (!actor) return error(401, "Unauthorized", "missing X-Actor-Did");
+    if (!actor && !url.pathname.startsWith("/v1/public/")) {
+      return error(401, "Unauthorized", "missing X-Actor-Did");
+    }
 
     const i = scripts.findIndex((s) => s.method === req.method && s.path === url.pathname);
     if (i >= 0) {
@@ -1507,7 +1510,7 @@ const server = Bun.serve({
       }
       return reply(canned.status, canned.body);
     }
-    if (req.method === "GET" || req.method === "HEAD") return route(req, url, actor, body);
+    if (req.method === "GET" || req.method === "HEAD") return route(req, url, actor ?? "", body);
 
     // The idempotency layer, around every mutating route.
     const key = req.headers.get("idempotency-key")?.trim();
@@ -1523,7 +1526,7 @@ const server = Bun.serve({
       }
       return reply(stored.status, stored.body);
     }
-    const res = await route(req, url, actor, body);
+    const res = await route(req, url, actor ?? "", body);
     if (res.ok) {
       idempotency.set(slot, { request: fingerprint, status: res.status, body: await res.clone().json() });
     }
