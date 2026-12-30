@@ -1,6 +1,6 @@
 /**
  * The staff dashboard's reads, executed: admin.getOverview, getStoreStatus,
- * search, listAccounts, getCustomer, getOrg, getInstance, listCollections,
+ * search, listAccounts, listOrgs, getCustomer, getOrg, getInstance, listCollections,
  * getCollection and getFleet's new fields. Each runs under Lua against the
  * provisioner's shapes, and every full answer is checked against its
  * lexicon.
@@ -22,6 +22,7 @@ const NAMES = [
   "getStoreStatus",
   "search",
   "listAccounts",
+  "listOrgs",
   "getCustomer",
   "getOrg",
   "getInstance",
@@ -256,6 +257,7 @@ const TENANT = {
     capped_days: ["2026-12-03"],
     projected_month_end: { live: 20, backfill: 10 },
     days: [{ day: "2026-12-01", live: 10, backfill: 5, store_pass: 0, retry: 0, unknown: 0, billable_live: 10, capped: false, gap: false }],
+    history: [{ day: "2026-11-30", live: 7, backfill: 0, store_pass: 0, retry: 0, unknown: 0, billable_live: 6, capped: true, gap: false }],
     source: "tenant_ingest",
   },
 };
@@ -290,6 +292,7 @@ describe("staff dashboard scripts", () => {
       getStoreStatus: {},
       search: { q: "alice" },
       listAccounts: {},
+      listOrgs: {},
       getCustomer: { did: "did:plc:alice" },
       getOrg: { did: ORG },
       getInstance: { instance: "team-app" },
@@ -371,6 +374,21 @@ describe("staff dashboard scripts", () => {
     expect(out.accounts[0].projects[1].billingStatus).toBe("past_due");
   });
 
+  it("listOrgs maps each organization and drops malformed ones", () => {
+    const body = {
+      orgs: [
+        { did: ORG, handle: "team.example", name: "Team", status: "connected", host_kind: "ours", created_at: "2026-11-01T12:00:00Z", connected_at: null, members: 2, confirmed_members: 1, projects: 1, plans: ["small", 3], billing_status: "past_due", billing_lapsed: true },
+        { did: "did:plc:broken", status: "connected" },
+      ],
+      truncated: false,
+    };
+    const { out, urls } = run("listOrgs", {}, { "/v1/admin/orgs": { body } });
+    valid("listOrgs", out);
+    expect(urls).toEqual([BASE + "/v1/admin/orgs"]);
+    expect(out.orgs).toEqual([{ did: ORG, handle: "team.example", name: "Team", status: "connected", hostKind: "ours", createdAt: "2026-11-01T12:00:00Z", members: 2, confirmedMembers: 1, projects: 1, plans: ["small"], billingStatus: "past_due", billingLapsed: true }]);
+    expect(out.truncated).toBe(false);
+  });
+
   it("getCustomer maps the account, billing, orgs and projects, and encodes the DID", () => {
     const path = "/v1/admin/accounts/did%3Aplc%3Aalice";
     const { out, urls } = run("getCustomer", { did: "did:plc:alice" }, { [path]: { body: { account: ACCOUNT } } });
@@ -428,6 +446,7 @@ describe("staff dashboard scripts", () => {
     expect(out.instance.billing.pendingPlan).toEqual({ plan: "medium", at: "2027-01-01T00:00:00Z" });
     expect(out.instance.records.cappedDays).toEqual(["2026-12-03"]);
     expect(out.instance.records.days[0]).toMatchObject({ day: "2026-12-01", live: 10, billableLive: 10 });
+    expect(out.instance.records.history).toEqual([expect.objectContaining({ day: "2026-11-30", live: 7, billableLive: 6, capped: true })]);
     expect(out.instance.versionLabel).toBe("3.0.0-alpha.59");
     expect(out.instance.servedPlan).toBeUndefined();
     expect(out.instance.storage).toEqual({ uncapped: false });
