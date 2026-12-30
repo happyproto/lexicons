@@ -503,6 +503,14 @@
         },
         "source": {
           "type": "string"
+        },
+        "history": {
+          "type": "array",
+          "description": "The days of the two records periods before this one, oldest first.",
+          "items": {
+            "type": "ref",
+            "ref": "at.happyproto.server.getRecordsUsage#day"
+          }
         }
       }
     },

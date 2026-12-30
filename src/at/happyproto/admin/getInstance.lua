@@ -161,6 +161,7 @@ function handle(input, ctx)
   local recs = nil
   if type(t.records) == "table" then
     recs = records.public(t.records)
+    recs.history = records.public({ days = t.records.history }).days
   end
   local cols = type(t.collections) == "table" and t.collections or {}
 
