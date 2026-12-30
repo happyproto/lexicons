@@ -1,0 +1,204 @@
+{
+  "lexicon": 1,
+  "id": "at.happyproto.admin.getStoreStatus",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "The network store's live state from its writer: ingest lag, the disk guard, pins and each collection's crawl. Kept for 30 seconds. Staff only.",
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "reachable",
+            "collections"
+          ],
+          "properties": {
+            "reachable": {
+              "type": "boolean"
+            },
+            "reason": {
+              "type": "string",
+              "knownValues": [
+                "not_configured",
+                "unreachable"
+              ],
+              "description": "Why the store couldn't be read."
+            },
+            "jetstream": {
+              "type": "object",
+              "required": [],
+              "properties": {
+                "connected": {
+                  "type": "boolean",
+                  "description": "Absent when the provisioner didn't say: unknown, never zero."
+                },
+                "lagMs": {
+                  "type": "integer",
+                  "description": "Absent when the provisioner didn't say: unknown, never zero."
+                }
+              }
+            },
+            "records": {
+              "type": "integer",
+              "description": "Absent when the provisioner didn't say: unknown, never zero."
+            },
+            "feedHead": {
+              "type": "integer",
+              "description": "Absent when the provisioner didn't say: unknown, never zero."
+            },
+            "pinned": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Absent when the provisioner didn't say: unknown, never zero."
+            },
+            "denied": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Absent when the provisioner didn't say: unknown, never zero."
+            },
+            "diskGuard": {
+              "type": "ref",
+              "ref": "#diskGuard"
+            },
+            "collections": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#collection"
+              }
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "AuthRequired",
+          "description": "This endpoint requires an authenticated caller."
+        },
+        {
+          "name": "InvalidRequest",
+          "description": "An input is missing or malformed, or the provisioner refused the request as malformed."
+        },
+        {
+          "name": "Forbidden",
+          "description": "The caller is not HappyProto staff, or the provisioner does not know them as staff."
+        },
+        {
+          "name": "NotFound",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "InvalidSlug",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "SlugTaken",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "NotEntitled",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "InstanceLimit",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "NoCapacity",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "OperationInProgress",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "AccountSuspended",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "PlanNotOffered",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "InsufficientRole",
+          "description": "The caller's role in the project's group is short of what this needs."
+        },
+        {
+          "name": "GroupStale",
+          "description": "Passed through from the provisioner: the project's group's roles couldn't be confirmed recently. Try again shortly."
+        },
+        {
+          "name": "GroupUnreachable",
+          "description": "Passed through from the provisioner: the project's group's host didn't answer, so its roles couldn't be confirmed."
+        },
+        {
+          "name": "GroupDisconnected",
+          "description": "Passed through from the provisioner: the project's group is disconnected, so the project is read-only."
+        },
+        {
+          "name": "Upstream",
+          "description": "The provisioner is unreachable, not configured, or answered with an error it does not explain to callers."
+        }
+      ]
+    },
+    "diskGuard": {
+      "type": "object",
+      "required": [],
+      "properties": {
+        "crawlsAllowed": {
+          "type": "boolean"
+        },
+        "open": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "freePct": {
+          "type": "integer"
+        },
+        "daysToFull": {
+          "type": "integer"
+        },
+        "checkedAt": {
+          "type": "integer",
+          "description": "Unix seconds."
+        },
+        "pausedJobs": {
+          "type": "integer"
+        }
+      },
+      "description": "Absent when the provisioner didn't say: unknown, never zero."
+    },
+    "collection": {
+      "type": "object",
+      "required": [
+        "nsid"
+      ],
+      "properties": {
+        "nsid": {
+          "type": "string",
+          "format": "nsid"
+        },
+        "tracked": {
+          "type": "boolean"
+        },
+        "configured": {
+          "type": "boolean"
+        },
+        "crawl": {
+          "type": "string"
+        },
+        "crawlRetryAt": {
+          "type": "integer",
+          "description": "Unix seconds."
+        }
+      }
+    }
+  }
+}

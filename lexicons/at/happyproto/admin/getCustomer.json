@@ -1,0 +1,373 @@
+{
+  "lexicon": 1,
+  "id": "at.happyproto.admin.getCustomer",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "One customer: their account, contact email, billing, orgs, every project they reach, deleted projects still in grace, and their place in the capacity queue. Staff only.",
+      "parameters": {
+        "type": "params",
+        "required": [
+          "did"
+        ],
+        "properties": {
+          "did": {
+            "type": "string",
+            "format": "did"
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "did",
+            "createdAt",
+            "orgs",
+            "projects",
+            "deletedProjects"
+          ],
+          "properties": {
+            "did": {
+              "type": "string",
+              "format": "did"
+            },
+            "cohort": {
+              "type": "string"
+            },
+            "createdAt": {
+              "type": "string",
+              "format": "datetime"
+            },
+            "instanceCount": {
+              "type": "integer"
+            },
+            "email": {
+              "type": "string"
+            },
+            "emailConfirmed": {
+              "type": "boolean"
+            },
+            "suspension": {
+              "type": "ref",
+              "ref": "#suspension"
+            },
+            "billing": {
+              "type": "ref",
+              "ref": "#billing"
+            },
+            "orgs": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#org"
+              }
+            },
+            "projects": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#project"
+              }
+            },
+            "deletedProjects": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#deletedProject"
+              }
+            },
+            "capacityWait": {
+              "type": "ref",
+              "ref": "#capacityWait"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "AuthRequired",
+          "description": "This endpoint requires an authenticated caller."
+        },
+        {
+          "name": "InvalidRequest",
+          "description": "An input is missing or malformed, or the provisioner refused the request as malformed."
+        },
+        {
+          "name": "Forbidden",
+          "description": "The caller is not HappyProto staff, or the provisioner does not know them as staff."
+        },
+        {
+          "name": "NotFound",
+          "description": "Passed through from the provisioner: no account has this DID."
+        },
+        {
+          "name": "InvalidSlug",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "SlugTaken",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "NotEntitled",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "InstanceLimit",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "NoCapacity",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "OperationInProgress",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "AccountSuspended",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "PlanNotOffered",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "InsufficientRole",
+          "description": "The caller's role in the project's group is short of what this needs."
+        },
+        {
+          "name": "GroupStale",
+          "description": "Passed through from the provisioner: the project's group's roles couldn't be confirmed recently. Try again shortly."
+        },
+        {
+          "name": "GroupUnreachable",
+          "description": "Passed through from the provisioner: the project's group's host didn't answer, so its roles couldn't be confirmed."
+        },
+        {
+          "name": "GroupDisconnected",
+          "description": "Passed through from the provisioner: the project's group is disconnected, so the project is read-only."
+        },
+        {
+          "name": "Upstream",
+          "description": "The provisioner is unreachable, not configured, or answered with an error it does not explain to callers."
+        }
+      ]
+    },
+    "suspension": {
+      "type": "object",
+      "required": [
+        "suspendedAt"
+      ],
+      "properties": {
+        "suspendedAt": {
+          "type": "string",
+          "format": "datetime"
+        },
+        "suspendedBy": {
+          "type": "string",
+          "format": "did"
+        },
+        "reason": {
+          "type": "string"
+        }
+      }
+    },
+    "billing": {
+      "type": "object",
+      "required": [
+        "status",
+        "exempt"
+      ],
+      "properties": {
+        "status": {
+          "type": "string"
+        },
+        "exempt": {
+          "type": "boolean"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "livemode": {
+          "type": "boolean"
+        },
+        "customerId": {
+          "type": "string"
+        },
+        "subscriptionId": {
+          "type": "string"
+        },
+        "hasPaymentMethod": {
+          "type": "boolean"
+        },
+        "trialEndsAt": {
+          "type": "string",
+          "format": "datetime"
+        },
+        "billingStartsAt": {
+          "type": "string",
+          "format": "datetime"
+        },
+        "currentPeriodEnd": {
+          "type": "string",
+          "format": "datetime"
+        },
+        "cancelAtPeriodEnd": {
+          "type": "boolean"
+        },
+        "hold": {
+          "type": "object",
+          "required": [
+            "at"
+          ],
+          "properties": {
+            "at": {
+              "type": "string",
+              "format": "datetime"
+            },
+            "reason": {
+              "type": "string"
+            }
+          }
+        },
+        "discountStage": {
+          "type": "string"
+        }
+      }
+    },
+    "org": {
+      "type": "object",
+      "required": [
+        "did",
+        "roles",
+        "confirmed",
+        "projects"
+      ],
+      "properties": {
+        "did": {
+          "type": "string",
+          "format": "did"
+        },
+        "handle": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "confirmed": {
+          "type": "boolean"
+        },
+        "projects": {
+          "type": "integer"
+        }
+      }
+    },
+    "project": {
+      "type": "object",
+      "required": [
+        "id",
+        "slug",
+        "memberOnly",
+        "billingStatus",
+        "comped"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "slug": {
+          "type": "string"
+        },
+        "ownerDid": {
+          "type": "string",
+          "format": "did"
+        },
+        "org": {
+          "type": "string",
+          "format": "did",
+          "description": "The org that owns it. Absent for their own."
+        },
+        "memberOnly": {
+          "type": "boolean",
+          "description": "An org project they're a member of, not an admin."
+        },
+        "observedState": {
+          "type": "string"
+        },
+        "plan": {
+          "type": "string"
+        },
+        "host": {
+          "type": "string"
+        },
+        "billingStatus": {
+          "type": "string"
+        },
+        "comped": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "datetime"
+        }
+      }
+    },
+    "deletedProject": {
+      "type": "object",
+      "required": [
+        "id",
+        "slug"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "slug": {
+          "type": "string"
+        },
+        "deletedAt": {
+          "type": "string",
+          "format": "datetime"
+        },
+        "purgeAfter": {
+          "type": "string",
+          "format": "datetime"
+        }
+      }
+    },
+    "capacityWait": {
+      "type": "object",
+      "required": [
+        "plan",
+        "notified"
+      ],
+      "properties": {
+        "plan": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "queuedAt": {
+          "type": "string",
+          "format": "datetime"
+        },
+        "notified": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

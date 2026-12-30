@@ -1,0 +1,398 @@
+{
+  "lexicon": 1,
+  "id": "at.happyproto.admin.getOverview",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "The staff overview's counts and its lists of projects and accounts that need attention. Staff only.",
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "projects",
+            "customers",
+            "billing",
+            "capacityWaits",
+            "collections",
+            "attention"
+          ],
+          "properties": {
+            "projects": {
+              "type": "ref",
+              "ref": "#projects"
+            },
+            "customers": {
+              "type": "ref",
+              "ref": "#customers"
+            },
+            "billing": {
+              "type": "object",
+              "required": [
+                "projects",
+                "accounts"
+              ],
+              "properties": {
+                "projects": {
+                  "type": "array",
+                  "items": {
+                    "type": "ref",
+                    "ref": "#count"
+                  },
+                  "description": "Live projects by their own subscription's status; none for a project without one."
+                },
+                "accounts": {
+                  "type": "array",
+                  "items": {
+                    "type": "ref",
+                    "ref": "#count"
+                  },
+                  "description": "Accounts by billing status."
+                }
+              }
+            },
+            "capacityWaits": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#count"
+              },
+              "description": "Accounts waiting for room, by plan."
+            },
+            "collections": {
+              "type": "object",
+              "required": [
+                "total",
+                "byCrawl"
+              ],
+              "properties": {
+                "hour": {
+                  "type": "string",
+                  "format": "datetime",
+                  "description": "The latest snapshot's hour. Absent before the first."
+                },
+                "total": {
+                  "type": "integer"
+                },
+                "byCrawl": {
+                  "type": "array",
+                  "items": {
+                    "type": "ref",
+                    "ref": "#count"
+                  }
+                }
+              }
+            },
+            "attention": {
+              "type": "ref",
+              "ref": "#attention"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "AuthRequired",
+          "description": "This endpoint requires an authenticated caller."
+        },
+        {
+          "name": "InvalidRequest",
+          "description": "An input is missing or malformed, or the provisioner refused the request as malformed."
+        },
+        {
+          "name": "Forbidden",
+          "description": "The caller is not HappyProto staff, or the provisioner does not know them as staff."
+        },
+        {
+          "name": "NotFound",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "InvalidSlug",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "SlugTaken",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "NotEntitled",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "InstanceLimit",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "NoCapacity",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "OperationInProgress",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "AccountSuspended",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "PlanNotOffered",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "InsufficientRole",
+          "description": "The caller's role in the project's group is short of what this needs."
+        },
+        {
+          "name": "GroupStale",
+          "description": "Passed through from the provisioner: the project's group's roles couldn't be confirmed recently. Try again shortly."
+        },
+        {
+          "name": "GroupUnreachable",
+          "description": "Passed through from the provisioner: the project's group's host didn't answer, so its roles couldn't be confirmed."
+        },
+        {
+          "name": "GroupDisconnected",
+          "description": "Passed through from the provisioner: the project's group is disconnected, so the project is read-only."
+        },
+        {
+          "name": "Upstream",
+          "description": "The provisioner is unreachable, not configured, or answered with an error it does not explain to callers."
+        }
+      ]
+    },
+    "count": {
+      "type": "object",
+      "required": [
+        "key",
+        "count"
+      ],
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "count": {
+          "type": "integer"
+        }
+      }
+    },
+    "projects": {
+      "type": "object",
+      "required": [
+        "total",
+        "created7d",
+        "deleted7d",
+        "comped",
+        "byState",
+        "byPlan"
+      ],
+      "properties": {
+        "total": {
+          "type": "integer",
+          "description": "Live projects."
+        },
+        "created7d": {
+          "type": "integer"
+        },
+        "deleted7d": {
+          "type": "integer"
+        },
+        "comped": {
+          "type": "integer"
+        },
+        "byState": {
+          "type": "array",
+          "items": {
+            "type": "ref",
+            "ref": "#count"
+          }
+        },
+        "byPlan": {
+          "type": "array",
+          "items": {
+            "type": "ref",
+            "ref": "#count"
+          }
+        }
+      }
+    },
+    "customers": {
+      "type": "object",
+      "required": [
+        "total",
+        "created7d",
+        "suspended",
+        "byCohort"
+      ],
+      "properties": {
+        "total": {
+          "type": "integer"
+        },
+        "created7d": {
+          "type": "integer"
+        },
+        "suspended": {
+          "type": "integer"
+        },
+        "byCohort": {
+          "type": "array",
+          "items": {
+            "type": "ref",
+            "ref": "#count"
+          }
+        }
+      }
+    },
+    "attention": {
+      "type": "object",
+      "required": [
+        "failed",
+        "unreported",
+        "billing"
+      ],
+      "properties": {
+        "failed": {
+          "type": "object",
+          "required": [
+            "count",
+            "projects"
+          ],
+          "properties": {
+            "count": {
+              "type": "integer"
+            },
+            "projects": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#failedProject"
+              }
+            }
+          },
+          "description": "Projects whose latest operation failed."
+        },
+        "unreported": {
+          "type": "object",
+          "required": [
+            "count",
+            "projects"
+          ],
+          "properties": {
+            "count": {
+              "type": "integer"
+            },
+            "projects": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#unreportedProject"
+              }
+            }
+          },
+          "description": "Live projects with unreported hours in the last week."
+        },
+        "billing": {
+          "type": "object",
+          "required": [
+            "count",
+            "projects",
+            "accounts"
+          ],
+          "properties": {
+            "count": {
+              "type": "integer"
+            },
+            "projects": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#billingProject"
+              }
+            },
+            "accounts": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#billingAccount"
+              }
+            }
+          },
+          "description": "Past due, unpaid, or on hold."
+        }
+      },
+      "description": "Each list holds at most 20; count is the full number."
+    },
+    "failedProject": {
+      "type": "object",
+      "required": [
+        "slug"
+      ],
+      "properties": {
+        "slug": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "errorCode": {
+          "type": "string"
+        },
+        "at": {
+          "type": "string",
+          "format": "datetime"
+        }
+      }
+    },
+    "unreportedProject": {
+      "type": "object",
+      "required": [
+        "slug",
+        "hours"
+      ],
+      "properties": {
+        "slug": {
+          "type": "string"
+        },
+        "hours": {
+          "type": "integer",
+          "description": "Unreported hours in the last week."
+        }
+      }
+    },
+    "billingProject": {
+      "type": "object",
+      "required": [
+        "slug"
+      ],
+      "properties": {
+        "slug": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "holdReason": {
+          "type": "string"
+        }
+      }
+    },
+    "billingAccount": {
+      "type": "object",
+      "required": [
+        "did"
+      ],
+      "properties": {
+        "did": {
+          "type": "string",
+          "format": "did"
+        },
+        "status": {
+          "type": "string"
+        },
+        "holdReason": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

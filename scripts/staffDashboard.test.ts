@@ -1,0 +1,483 @@
+/**
+ * The staff dashboard's reads, executed: admin.getOverview, getStoreStatus,
+ * search, listAccounts, getCustomer, getOrg, getInstance, listCollections,
+ * getCollection and getFleet's new fields. Each runs under Lua against the
+ * provisioner's shapes, and every full answer is checked against its
+ * lexicon.
+ */
+import { jsonToLex, Lexicons } from "@atproto/lexicon";
+import { describe, expect, test } from "bun:test";
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { expand, parseDirective, parsePrelude, render } from "./gen";
+import { HARNESS } from "./harness";
+import { findLua } from "./lua";
+
+const lua = findLua();
+const skipLua = !lua && Boolean(process.env.ALLOW_SKIP_LUA);
+const it = skipLua ? test.skip : test;
+
+const NAMES = [
+  "getOverview",
+  "getStoreStatus",
+  "search",
+  "listAccounts",
+  "getCustomer",
+  "getOrg",
+  "getInstance",
+  "listCollections",
+  "getCollection",
+  "getFleet",
+] as const;
+type Name = (typeof NAMES)[number];
+
+const prelude = parsePrelude(await readFile("src/shared/prelude.lua", "utf8"));
+const SCRIPTS = Object.fromEntries(
+  await Promise.all(
+    NAMES.map(async (name) => {
+      const source = `src/at/happyproto/admin/${name}.lua`;
+      const text = await readFile(source, "utf8");
+      const blocks = expand(parseDirective(text, source), [...prelude.keys()]);
+      return [name, render(source, blocks.map((b) => prelude.get(b)!), text)];
+    }),
+  ),
+) as Record<Name, string>;
+
+const lexicons = new Lexicons();
+for (const entry of await readdir("lexicons", { recursive: true, withFileTypes: true })) {
+  if (entry.isFile() && entry.name.endsWith(".json")) {
+    lexicons.add(JSON.parse(await readFile(join(entry.parentPath, entry.name), "utf8")));
+  }
+}
+
+const HP = "did:plc:hp";
+const ADMINS = `at://${HP}/space/at.happyproto.admin/main`;
+const BASE = "http://provisioner:8080";
+const ENV = `{ HAPPYPROTO_DID = "${HP}", PROVISIONER_URL = "${BASE}/", PROVISIONER_TOKEN = "tok" }`;
+
+/** `v` as a Lua literal; JSON null as the decoder's sentinel. */
+function lit(v: unknown): string {
+  if (v === null) return "__null";
+  if (typeof v === "string") return JSON.stringify(v);
+  if (typeof v === "number" || typeof v === "boolean") return String(v);
+  if (Array.isArray(v)) return `{ ${v.map(lit).join(", ")} }`;
+  return `{ ${Object.entries(v as object)
+    .map(([k, x]) => `[${JSON.stringify(k)}] = ${lit(x)}`)
+    .join(", ")} }`;
+}
+
+type Replies = Record<string, { status?: number; body: unknown }>;
+
+/** Runs `name` with `input`; the provisioner answers each path from `replies`. */
+function run(name: Name, input: unknown, replies: Replies, staff = true): { out: any; urls: string[] } {
+  if (!lua) throw new Error("no lua on PATH; set ALLOW_SKIP_LUA=1 to skip deliberately");
+  const setup = Object.entries(replies).map(
+    ([path, r]) => `__decoded[${JSON.stringify(BASE + path)}] = ${lit(r.body)}\n__status[${JSON.stringify(BASE + path)}] = ${r.status ?? 200}`,
+  );
+  const source = [
+    HARNESS,
+    SCRIPTS[name],
+    `__status = {}`,
+    ...setup,
+    `__access = function(uri, did) return (${staff} and uri == "${ADMINS}") and "write" or nil end`,
+    `__reply = function(method, url, opts)
+       if __decoded[url] == nil then return { status = 404, body = "", headers = {} } end
+       return { status = __status[url], body = url, headers = {} }
+     end`,
+    `local out = handle(${lit(input)}, { caller_did = "did:plc:staff", env = ${ENV} })`,
+    `io.write(__encode({ out = out, calls = __calls }))`,
+  ].join("\n\n");
+  const result = Bun.spawnSync([lua, "-"], { stdin: new TextEncoder().encode(source) });
+  if (result.exitCode !== 0) throw new Error(new TextDecoder().decode(result.stderr));
+  const parsed = JSON.parse(new TextDecoder().decode(result.stdout));
+  const calls = Array.isArray(parsed.calls) ? parsed.calls : [];
+  return { out: parsed.out, urls: calls.filter((c: any) => c.fn !== "access").map((c: any) => c.url) };
+}
+
+function valid(name: Name, out: unknown) {
+  expect(() => lexicons.assertValidXrpcOutput(`at.happyproto.admin.${name}`, jsonToLex(out))).not.toThrow();
+}
+
+const ID = "a0000000-0000-4000-8000-000000000001";
+const ORG = "did:plc:orgteam";
+
+const OVERVIEW = {
+  projects: {
+    total: 3,
+    created_7d: 1,
+    deleted_7d: 0,
+    comped: 1,
+    by_state: [{ state: "running", count: 3 }],
+    by_plan: [{ plan: "small", count: 3 }],
+  },
+  customers: { total: 2, created_7d: 1, suspended: 0, by_cohort: [{ cohort: "closed_beta", count: 2 }, { cohort: null, count: 1 }] },
+  billing: { projects: [{ status: "none", count: 3 }], accounts: [{ status: "trialing", count: 2 }] },
+  capacity_waits: [{ plan: "small", count: 1 }],
+  collections: { hour: "2026-12-27T10:00:00Z", total: 2, by_crawl: [{ crawl: "done", count: 2 }] },
+  attention: {
+    failed: { count: 1, projects: [{ slug: "broken", kind: "update", error_code: "Timeout", at: "2026-12-27T09:00:00Z" }] },
+    unreported: { count: 1, projects: [{ slug: "quiet", hours: 5 }] },
+    billing: {
+      count: 2,
+      projects: [{ slug: "late", status: "past_due", hold_reason: null }],
+      accounts: [{ did: "did:plc:late", status: "unpaid", hold_reason: "dispute" }],
+    },
+  },
+};
+
+const STORE = {
+  reachable: true,
+  jetstream: { connected: true, lag_ms: 1200 },
+  records: 2000,
+  feed_head: 99,
+  pinned: ["app.example.post"],
+  denied: ["app.example.spam"],
+  disk_guard: { crawls_allowed: true, open: false, reason: null, free_pct: 41.6, days_to_full: 88.2, checked_at: 1766829600, paused_jobs: 0 },
+  collections: [{ nsid: "app.example.post", tracked: true, configured: true, crawl: "done", crawl_retry_at: null }],
+};
+
+const PROJECT = {
+  id: ID,
+  slug: "alice-app",
+  observed_state: "running",
+  plan: "small",
+  host: "tenant-1",
+  org: null,
+};
+
+const ACCOUNT = {
+  did: "did:plc:alice",
+  cohort: "closed_beta",
+  created_at: "2026-11-01T12:00:00Z",
+  instance_count: 1,
+  email: "alice@example.com",
+  email_confirmed: true,
+  billing: {
+    status: "trialing",
+    exempt: false,
+    provider: "stripe",
+    livemode: false,
+    customer_id: "cus_test",
+    subscription_id: null,
+    has_payment_method: false,
+    trial_ends_at: "2027-01-01T00:00:00Z",
+    billing_starts_at: null,
+    current_period_end: null,
+    cancel_at_period_end: false,
+    hold: null,
+    discount_stage: null,
+  },
+  suspension: null,
+  orgs: [{ did: ORG, handle: "team.example", name: "Team", status: "connected", roles: ["admin"], confirmed: true, projects: 1 }],
+  projects: [
+    { ...PROJECT, owner_did: "did:plc:alicegroup", billing_status: "none", comped: false, created_at: "2026-11-01T12:00:00Z" },
+    { ...PROJECT, id: "a0000000-0000-4000-8000-000000000002", slug: "team-app", owner_did: ORG, org: ORG, member_only: true, billing_status: "active", comped: true, created_at: null },
+  ],
+  deleted_projects: [{ id: "a0000000-0000-4000-8000-000000000003", slug: "old-app", deleted_at: "2026-12-20T00:00:00Z", purge_after: "2027-01-19T00:00:00Z" }],
+  capacity_wait: { plan: "large", kind: "create", queued_at: "2026-12-26T00:00:00Z", notified: false },
+};
+
+const TENANT = {
+  id: ID,
+  slug: "team-app",
+  public_url: "https://team-app.hpy.at",
+  platform_hostname: "team-app.hpy.at",
+  happyview_version: "3.0.0",
+  desired_state: "running",
+  observed_state: "running",
+  routed: true,
+  created_at: "2026-11-01T12:00:00Z",
+  deleted_at: null,
+  purge_after: null,
+  stopped_by_billing: false,
+  stopped_by_trial_idle: false,
+  trial_capped_at: null,
+  trial_cap_reason: null,
+  ingest_stopped: { since: "2026-12-27T00:00:00Z", reason: "storage" },
+  clamp_waiting_for_room: false,
+  storage: { limit_gb: null, uncapped: false },
+  plan: { id: "small", name: "Small", memory_mb: 1024, cpu_millis: 1000, disk_gb: 10 },
+  served_plan: null,
+  host: { id: "h0000000-0000-4000-8000-000000000001", name: "tenant-1", state: "active", memory_mb: 16384, disk_gb: 200, last_seen_at: "2026-12-27T10:00:00Z" },
+  owner: { did: ORG, kind: "org", handle: "team.example", name: "Team" },
+  payer: { did: "did:plc:alice", email: "alice@example.com", email_confirmed: true, billing_model: "account", suspended: false },
+  usage: {
+    latest: {
+      hour: "2026-12-27T10:00:00Z",
+      cpu_usec: 5,
+      mem_avg_bytes: 2000,
+      mem_peak_bytes: 3000,
+      egress_bytes: 10,
+      ingress_bytes: 20,
+      disk_avg_bytes: 800,
+      disk_peak_bytes: 900,
+      seats: 2,
+      api_clients: 1,
+      partial: false,
+    },
+    gaps_7d: 3,
+    xrpc_24h: { query: 10, procedure: 2, other: 0 },
+  },
+  billing: {
+    status: "active",
+    comped: true,
+    subscription_id: "sub_test",
+    customer_id: "cus_test",
+    provider: "stripe",
+    livemode: false,
+    items: [],
+    trial_ends_at: null,
+    current_period_end: "2027-01-01T00:00:00Z",
+    cancel_at_period_end: false,
+    pending_plan: { plan: "medium", at: "2027-01-01T00:00:00Z" },
+    hold: null,
+    unsubscribed_at: null,
+    discounted: false,
+  },
+  domains: [{ hostname: "app.example.com", state: "verified", created_at: "2026-11-02T00:00:00Z", verified_at: "2026-11-02T01:00:00Z", last_check_error: null }],
+  operations: [
+    { id: "o0000000-0000-4000-8000-000000000001", kind: "update", status: "succeeded", step: "done", error_code: null, error_message: null, requested_by: "staff", created_at: "2026-12-27T09:00:00Z", finished_at: "2026-12-27T09:01:00Z" },
+  ],
+  collections: { hour: "2026-12-27T10:00:00Z", items: [{ nsid: "app.example.post", records: 1600, crawl: "done", subscribers: 2 }] },
+  encryption_stage: "settled",
+  records: {
+    period: { start: "2026-12-01", end: "2026-12-31" },
+    tier: "hobby",
+    included: { live: 100000, backfill: 100000 },
+    trial_cap: null,
+    totals: { live_actual: 10, live_billable: 10, backfill: 5, store_pass: 0, retry: 0, unknown: 0 },
+    overage: null,
+    overage_usd: null,
+    capped_days: ["2026-12-03"],
+    projected_month_end: { live: 20, backfill: 10 },
+    source: "tenant_ingest",
+  },
+};
+
+const COLLECTION = {
+  nsid: "app.example.post",
+  hour: "2026-12-27T10:00:00Z",
+  records: 1600,
+  subscribers: 2,
+  crawl: "done",
+  configured: true,
+  current: true,
+  share: 0.8,
+  estimated_bytes: 1600000,
+  growth_per_day: 85.5,
+  trend: [
+    { day: "2026-12-20", records: 1000 },
+    { day: "2026-12-27", records: 1600 },
+  ],
+  projects: {
+    hour: "2026-12-27T10:00:00Z",
+    items: [
+      { id: ID, slug: "team-app", owner_did: ORG, payer_did: "did:plc:alice", org: { handle: "team.example", name: "Team" }, plan: "small", observed_state: "running", host: "tenant-1", deleted: false, since: "2026-12-20T10:00:00Z" },
+    ],
+  },
+};
+
+describe("staff dashboard scripts", () => {
+  it("refuse anyone not staff before calling the provisioner", () => {
+    const inputs: Record<Name, unknown> = {
+      getOverview: {},
+      getStoreStatus: {},
+      search: { q: "alice" },
+      listAccounts: {},
+      getCustomer: { did: "did:plc:alice" },
+      getOrg: { did: ORG },
+      getInstance: { instance: "team-app" },
+      listCollections: {},
+      getCollection: { nsid: "app.example.post" },
+      getFleet: {},
+    };
+    for (const name of NAMES) {
+      const { out, urls } = run(name, inputs[name], {}, false);
+      expect(out.error).toBe("Forbidden");
+      expect(urls).toEqual([]);
+    }
+  });
+
+  it("getOverview maps every count and list", () => {
+    const { out } = run("getOverview", {}, { "/v1/admin/overview": { body: OVERVIEW } });
+    valid("getOverview", out);
+    expect(out.projects.byState).toEqual([{ key: "running", count: 3 }]);
+    expect(out.customers.byCohort).toEqual([{ key: "closed_beta", count: 2 }]);
+    expect(out.attention.failed.projects[0]).toEqual({ slug: "broken", kind: "update", errorCode: "Timeout", at: "2026-12-27T09:00:00Z" });
+    expect(out.attention.billing.accounts[0]).toEqual({ did: "did:plc:late", status: "unpaid", holdReason: "dispute" });
+  });
+
+  it("getStoreStatus keeps what the writer said, and leaves out what it didn't", () => {
+    const full = run("getStoreStatus", {}, { "/v1/admin/store": { body: STORE } }).out;
+    valid("getStoreStatus", full);
+    expect(full.jetstream).toEqual({ connected: true, lagMs: 1200 });
+    expect(full.diskGuard.freePct).toBe(42);
+
+    const sparse = run("getStoreStatus", {}, {
+      "/v1/admin/store": { body: { ...STORE, jetstream: { connected: true, lag_ms: null }, records: null, pinned: null } },
+    }).out;
+    expect(sparse.jetstream).toEqual({ connected: true });
+    expect(sparse.records).toBeUndefined();
+    expect(sparse.pinned).toBeUndefined();
+  });
+
+  it("getStoreStatus says why the store couldn't be read", () => {
+    for (const reason of ["not_configured", "unreachable"]) {
+      const { out } = run("getStoreStatus", {}, { "/v1/admin/store": { body: { reachable: false, reason } } });
+      expect(out.reachable).toBe(false);
+      expect(out.reason).toBe(reason);
+      expect(out.jetstream).toBeUndefined();
+    }
+  });
+
+  it("search trims and encodes q, and refuses an empty or long one", () => {
+    const body = {
+      matched: "text",
+      customers: { hits: [{ did: "did:plc:alice", email: "a@example.com", email_confirmed: true, cohort: "closed_beta", billing_status: "none", suspended: false, projects: 1 }], more: false },
+      orgs: { hits: [{ did: ORG, handle: "team.example", name: "Team", status: "connected", projects: 1 }], more: false },
+      projects: { hits: [{ id: ID, slug: "team-app", owner_did: ORG, payer_did: "did:plc:alice", plan: "small", observed_state: "running", deleted: false }], more: true },
+      hosts: { hits: [{ id: "h1", name: "tenant-1", state: "active" }], more: false },
+      collections: { hits: [{ nsid: "app.example.post", records: 1600, subscribers: 2 }], more: false },
+    };
+    const { out, urls } = run("search", { q: "  team app  " }, { "/v1/admin/search?q=team%20app": { body } });
+    valid("search", out);
+    expect(urls).toEqual([`${BASE}/v1/admin/search?q=team%20app`]);
+    expect(out.q).toBe("team app");
+    expect(out.projects.more).toBe(true);
+    for (const q of ["   ", "x".repeat(257)]) {
+      const bad = run("search", { q }, {});
+      expect(bad.out.error).toBe("InvalidRequest");
+      expect(bad.urls).toEqual([]);
+    }
+  });
+
+  it("listAccounts maps each customer and their projects", () => {
+    const body = {
+      accounts: [{ did: "did:plc:alice", email: null, email_confirmed: null, cohort: "closed_beta", created_at: "2026-11-01T12:00:00Z", suspended: false, billing_status: null, billing_model: "account", hold_reason: null, orgs: 1, projects: [PROJECT] }],
+      truncated: false,
+    };
+    const { out } = run("listAccounts", {}, { "/v1/admin/accounts": { body } });
+    valid("listAccounts", out);
+    expect(out.accounts[0].billingStatus).toBe("none");
+    expect(out.accounts[0].email).toBeUndefined();
+    expect(out.accounts[0].projects[0]).toEqual({ id: ID, slug: "alice-app", observedState: "running", plan: "small", host: "tenant-1" });
+  });
+
+  it("getCustomer maps the account, billing, orgs and projects, and encodes the DID", () => {
+    const path = "/v1/admin/accounts/did%3Aplc%3Aalice";
+    const { out, urls } = run("getCustomer", { did: "did:plc:alice" }, { [path]: { body: { account: ACCOUNT } } });
+    valid("getCustomer", out);
+    expect(urls).toEqual([BASE + path]);
+    expect(out.billing.customerId).toBe("cus_test");
+    expect(out.projects[1].org).toBe(ORG);
+    expect(out.projects.map((p: { memberOnly: boolean }) => p.memberOnly)).toEqual([false, true]);
+    expect(out.capacityWait).toEqual({ plan: "large", kind: "create", queuedAt: "2026-12-26T00:00:00Z", notified: false });
+    expect(run("getCustomer", { did: "nope" }, {}).out.error).toBe("InvalidRequest");
+    expect(run("getCustomer", { did: "did:plc:alice" }, { [path]: { body: { account: { did: "did:plc:alice" } } } }).out.error).toBe("Upstream");
+  });
+
+  it("getOrg reads any group's roster for staff", () => {
+    const path = `/v1/groups/${encodeURIComponent(ORG)}`;
+    const body = {
+      did: ORG,
+      handle: "team.example",
+      name: "Team",
+      status: "connected",
+      status_reason: null,
+      personal: false,
+      host_kind: "pds",
+      join_policy: "invite",
+      connected_at: "2026-11-01T12:00:00Z",
+      last_sync_at: "2026-12-27T10:00:00Z",
+      disconnected_at: null,
+      roles: [],
+      member: false,
+      asked: false,
+      members: [{ did: "did:plc:alice", roles: ["admin"], confirmed: true }],
+      projects: [{ id: ID, slug: "team-app", public_url: "https://team-app.hpy.at", observed_state: "running" }],
+      deleted_projects: [{ id: "a0000000-0000-4000-8000-000000000004", slug: "gone", deleted_at: "2026-12-20T00:00:00Z", purge_after: "2027-01-19T00:00:00Z" }],
+    };
+    const { out } = run("getOrg", { did: ORG }, { [path]: { body } });
+    valid("getOrg", out);
+    expect(out.org.members).toEqual([{ did: "did:plc:alice", roles: ["admin"], confirmed: true }]);
+    const missing = run("getOrg", { did: ORG }, { [path]: { status: 404, body: { error: "GroupNotFound", message: "no" } } });
+    expect(missing.out.error).toBe("GroupNotFound");
+  });
+
+  it("getInstance maps one project by slug or id", () => {
+    const { out, urls } = run("getInstance", { instance: "team-app" }, { "/v1/admin/tenants/team-app": { body: { tenant: TENANT } } });
+    valid("getInstance", out);
+    expect(urls).toEqual([`${BASE}/v1/admin/tenants/team-app`]);
+    expect(out.instance.owner).toEqual({ did: ORG, kind: "org", handle: "team.example", name: "Team" });
+    expect(out.instance.billing.pendingPlan).toEqual({ plan: "medium", at: "2027-01-01T00:00:00Z" });
+    expect(out.instance.records.cappedDays).toEqual(["2026-12-03"]);
+    expect(out.instance.records.days).toBeUndefined();
+    expect(out.instance.servedPlan).toBeUndefined();
+    expect(out.instance.storage).toEqual({ uncapped: false });
+
+    expect(run("getInstance", { instance: ID }, { [`/v1/admin/tenants/${ID}`]: { body: { tenant: TENANT } } }).out.instance.id).toBe(ID);
+    for (const instance of ["../hosts", "Team App", ""]) {
+      const bad = run("getInstance", { instance }, {});
+      expect(bad.out.error).toBe("InvalidRequest");
+      expect(bad.urls).toEqual([]);
+    }
+  });
+
+  it("getInstance leaves out a usage hour it doesn't have", () => {
+    const tenant = { ...TENANT, usage: { latest: null, gaps_7d: 0, xrpc_24h: null }, records: null, billing: null };
+    const { out } = run("getInstance", { instance: "team-app" }, { "/v1/admin/tenants/team-app": { body: { tenant } } });
+    expect(out.instance.usage).toEqual({ gaps7d: 0 });
+    expect(out.instance.records).toBeUndefined();
+    expect(out.instance.billing).toBeUndefined();
+  });
+
+  it("listCollections maps each collection", () => {
+    const body = {
+      hour: "2026-12-27T10:00:00Z",
+      total_records: 2000,
+      database_bytes: 2000000,
+      collections: [{ nsid: "app.example.post", records: 1600, subscribers: 2, crawl: "done", configured: true, growth_7d: 600, estimated_bytes: 1600000 }],
+    };
+    const { out } = run("listCollections", {}, { "/v1/admin/collections": { body } });
+    valid("listCollections", out);
+    expect(out.collections[0].growth7d).toBe(600);
+  });
+
+  it("getCollection rounds its share and growth to whole numbers", () => {
+    const path = "/v1/admin/collections/app.example.post";
+    const { out } = run("getCollection", { nsid: "app.example.post" }, { [path]: { body: { collection: COLLECTION } } });
+    valid("getCollection", out);
+    expect(out.collection.shareBasisPoints).toBe(8000);
+    expect(out.collection.growthPerDay).toBe(86);
+    expect(out.collection.projects.items[0].org).toEqual({ handle: "team.example", name: "Team" });
+    expect(run("getCollection", { nsid: "not an nsid" }, {}).out.error).toBe("InvalidRequest");
+  });
+
+  it("getFleet passes on each tenant's billing, records this month and owning org", () => {
+    const tenant = {
+      id: ID,
+      slug: "team-app",
+      host_id: null,
+      desired_state: "running",
+      observed_state: "running",
+      happyview_version: "3.0.0",
+      created_at: "2026-11-01T12:00:00Z",
+      public_url: "https://team-app.hpy.at",
+      plan: { id: "small", name: "Small", memory_mb: 1024, disk_gb: 10 },
+      owner: { did: ORG, payer: "did:plc:alice", email: null, email_confirmed: null, kind: "org", org_handle: "team.example", org_name: "Team" },
+      usage: null,
+      billing: { status: "active", comped: false },
+      records_month: { live: 10, backfill: 5 },
+    };
+    const { out } = run("getFleet", {}, {
+      "/v1/hosts": { body: { hosts: [{ id: "h1", name: "tenant-1", state: "active", memory_mb: 1, disk_gb: 1, tenant_count: 1, reserved_memory_mb: 0, reserved_disk_gb: 0 }] } },
+      "/v1/admin/tenants": { body: { tenants: [tenant, { ...tenant, id: "a0000000-0000-4000-8000-000000000009", slug: "old", records_month: null, billing: null }] } },
+    });
+    valid("getFleet", out);
+    expect(out.tenants[0].owner).toMatchObject({ payer: "did:plc:alice", kind: "org", orgHandle: "team.example", orgName: "Team" });
+    expect(out.tenants[0].billing).toEqual({ status: "active", comped: false });
+    expect(out.tenants[0].recordsMonth).toEqual({ live: 10, backfill: 5 });
+    expect(out.tenants[1].recordsMonth).toBeUndefined();
+    expect(out.tenants[1].billing).toBeUndefined();
+  });
+});

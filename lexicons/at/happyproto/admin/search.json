@@ -1,0 +1,351 @@
+{
+  "lexicon": 1,
+  "id": "at.happyproto.admin.search",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "Customers, orgs, projects, hosts and collections matching q. A DID, email, billing id or UUID is matched exactly; anything else as text. Staff only.",
+      "parameters": {
+        "type": "params",
+        "required": [
+          "q"
+        ],
+        "properties": {
+          "q": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "q",
+            "matched",
+            "customers",
+            "orgs",
+            "projects",
+            "hosts",
+            "collections"
+          ],
+          "properties": {
+            "q": {
+              "type": "string"
+            },
+            "matched": {
+              "type": "string",
+              "knownValues": [
+                "did",
+                "email",
+                "billing_customer",
+                "subscription",
+                "id",
+                "text"
+              ],
+              "description": "What q was taken for."
+            },
+            "customers": {
+              "type": "object",
+              "required": [
+                "hits",
+                "more"
+              ],
+              "properties": {
+                "hits": {
+                  "type": "array",
+                  "items": {
+                    "type": "ref",
+                    "ref": "#customer"
+                  }
+                },
+                "more": {
+                  "type": "boolean",
+                  "description": "Whether there were more hits than shown."
+                }
+              }
+            },
+            "orgs": {
+              "type": "object",
+              "required": [
+                "hits",
+                "more"
+              ],
+              "properties": {
+                "hits": {
+                  "type": "array",
+                  "items": {
+                    "type": "ref",
+                    "ref": "#org"
+                  }
+                },
+                "more": {
+                  "type": "boolean",
+                  "description": "Whether there were more hits than shown."
+                }
+              }
+            },
+            "projects": {
+              "type": "object",
+              "required": [
+                "hits",
+                "more"
+              ],
+              "properties": {
+                "hits": {
+                  "type": "array",
+                  "items": {
+                    "type": "ref",
+                    "ref": "#project"
+                  }
+                },
+                "more": {
+                  "type": "boolean",
+                  "description": "Whether there were more hits than shown."
+                }
+              }
+            },
+            "hosts": {
+              "type": "object",
+              "required": [
+                "hits",
+                "more"
+              ],
+              "properties": {
+                "hits": {
+                  "type": "array",
+                  "items": {
+                    "type": "ref",
+                    "ref": "#host"
+                  }
+                },
+                "more": {
+                  "type": "boolean",
+                  "description": "Whether there were more hits than shown."
+                }
+              }
+            },
+            "collections": {
+              "type": "object",
+              "required": [
+                "hits",
+                "more"
+              ],
+              "properties": {
+                "hits": {
+                  "type": "array",
+                  "items": {
+                    "type": "ref",
+                    "ref": "#collection"
+                  }
+                },
+                "more": {
+                  "type": "boolean",
+                  "description": "Whether there were more hits than shown."
+                }
+              }
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "AuthRequired",
+          "description": "This endpoint requires an authenticated caller."
+        },
+        {
+          "name": "InvalidRequest",
+          "description": "An input is missing or malformed, or the provisioner refused the request as malformed."
+        },
+        {
+          "name": "Forbidden",
+          "description": "The caller is not HappyProto staff, or the provisioner does not know them as staff."
+        },
+        {
+          "name": "NotFound",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "InvalidSlug",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "SlugTaken",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "NotEntitled",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "InstanceLimit",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "NoCapacity",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "OperationInProgress",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "AccountSuspended",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "PlanNotOffered",
+          "description": "Passed through from the provisioner."
+        },
+        {
+          "name": "InsufficientRole",
+          "description": "The caller's role in the project's group is short of what this needs."
+        },
+        {
+          "name": "GroupStale",
+          "description": "Passed through from the provisioner: the project's group's roles couldn't be confirmed recently. Try again shortly."
+        },
+        {
+          "name": "GroupUnreachable",
+          "description": "Passed through from the provisioner: the project's group's host didn't answer, so its roles couldn't be confirmed."
+        },
+        {
+          "name": "GroupDisconnected",
+          "description": "Passed through from the provisioner: the project's group is disconnected, so the project is read-only."
+        },
+        {
+          "name": "Upstream",
+          "description": "The provisioner is unreachable, not configured, or answered with an error it does not explain to callers."
+        }
+      ]
+    },
+    "customer": {
+      "type": "object",
+      "required": [
+        "did",
+        "suspended",
+        "projects"
+      ],
+      "properties": {
+        "did": {
+          "type": "string",
+          "format": "did"
+        },
+        "email": {
+          "type": "string"
+        },
+        "emailConfirmed": {
+          "type": "boolean"
+        },
+        "cohort": {
+          "type": "string"
+        },
+        "billingStatus": {
+          "type": "string"
+        },
+        "suspended": {
+          "type": "boolean"
+        },
+        "projects": {
+          "type": "integer"
+        }
+      }
+    },
+    "org": {
+      "type": "object",
+      "required": [
+        "did",
+        "projects"
+      ],
+      "properties": {
+        "did": {
+          "type": "string",
+          "format": "did"
+        },
+        "handle": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "projects": {
+          "type": "integer"
+        }
+      }
+    },
+    "project": {
+      "type": "object",
+      "required": [
+        "id",
+        "slug",
+        "deleted"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "slug": {
+          "type": "string"
+        },
+        "ownerDid": {
+          "type": "string",
+          "format": "did"
+        },
+        "payerDid": {
+          "type": "string",
+          "format": "did"
+        },
+        "plan": {
+          "type": "string"
+        },
+        "observedState": {
+          "type": "string"
+        },
+        "deleted": {
+          "type": "boolean"
+        }
+      }
+    },
+    "host": {
+      "type": "object",
+      "required": [
+        "id",
+        "name"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        }
+      }
+    },
+    "collection": {
+      "type": "object",
+      "required": [
+        "nsid"
+      ],
+      "properties": {
+        "nsid": {
+          "type": "string",
+          "format": "nsid"
+        },
+        "records": {
+          "type": "integer"
+        },
+        "subscribers": {
+          "type": "integer"
+        }
+      }
+    }
+  }
+}
