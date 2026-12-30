@@ -2265,12 +2265,56 @@ function records.overage(body)
     capCents = records.only(body.cap_cents, "number"),
     enabledAt = records.only(body.enabled_at, "string"),
     spentCents = records.only(body.spent_cents, "number") or 0,
+    storageCents = records.only(body.storage_cents, "number") or 0,
     period = records.period(body.period),
     canEnable = body.can_enable == true,
     exempt = body.exempt == true,
     exemptUntil = records.only(body.exempt_until, "string"),
     ingestStopped = reason and since and { since = since, reason = reason } or nil,
   }
+end
+
+-- An instance's storage, as /tenants/:id/storage answers it, mapped to
+-- at.happyproto.server.getStorage#storage. Here rather than a block of its
+-- own: the prelude is at Lua's 200-local limit.
+function records.storage(body)
+  local limit = type(body.limit) == "table" and body.limit or {}
+  local over = type(body.overage) == "table" and body.overage or {}
+  local period = type(over.period) == "table" and over.period or {}
+  return {
+    includedGb = records.only(body.included_gb, "number") or 0,
+    limit = {
+      mode = records.only(limit.mode, "string") or "plan",
+      gb = records.only(limit.gb, "number") or 0,
+    },
+    maxGb = records.only(body.max_gb, "number") or 0,
+    usedBytes = records.only(body.used_bytes, "number"),
+    usedAt = records.only(body.used_at, "string"),
+    pricePerGbSecondUsd = records.only(body.price_usd_per_gb_second, "string") or "",
+    overage = {
+      enabled = over.enabled == true,
+      chargedFrom = records.only(over.charged_from, "string"),
+      period = {
+        start = records.only(period.start, "string"),
+        ["end"] = records.only(period["end"], "string"),
+      },
+      gbSeconds = records.only(over.gb_seconds, "number") or 0,
+      billableGbSeconds = records.only(over.billable_gb_seconds, "number") or 0,
+      cents = records.only(over.cents, "number") or 0,
+      chargedCents = records.only(over.charged_cents, "number") or 0,
+    },
+  }
+end
+
+-- Refusals only the storage route gives, each a fixed literal or a message
+-- built from numbers there; anything else as provisioner_failure maps it.
+records.STORAGE_REFUSALS = { InvalidLimit = true, PriceChanged = true, StorageBelowUsage = true, OverageOff = true }
+
+function records.storage_failure(status, body)
+  if type(body) == "table" and records.STORAGE_REFUSALS[body.error] and type(body.message) == "string" then
+    return failure(body.error, body.message)
+  end
+  return provisioner_failure(status, body)
 end
 -- @endblock
 

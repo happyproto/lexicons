@@ -970,7 +970,7 @@ describe("project overage", () => {
     body: `{ tenant = { id = "${ID}", owner_did = "did:plc:team" }, role = "member", grant = { roles = { ${roles} } } }`,
   });
   const OVERAGE = `{
-    enabled = true, cap_cents = 500, enabled_at = "2026-12-16T20:00:00Z", spent_cents = 120,
+    enabled = true, cap_cents = 500, enabled_at = "2026-12-16T20:00:00Z", spent_cents = 120, storage_cents = 20,
     period = { start = "2026-12-01", ["end"] = "2027-01-01" }, can_enable = true, exempt = false,
     exempt_until = __null, ingest_stopped = { since = "2026-12-16T21:00:00Z", reason = "spend_cap" },
     enabled_by = "did:plc:alice",
@@ -980,6 +980,7 @@ describe("project overage", () => {
     capCents: 500,
     enabledAt: "2026-12-16T20:00:00Z",
     spentCents: 120,
+    storageCents: 20,
     period: { start: "2026-12-01", end: "2027-01-01" },
     canEnable: true,
     exempt: false,
