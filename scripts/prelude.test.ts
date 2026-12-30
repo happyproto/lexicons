@@ -636,6 +636,19 @@ describe("provisioner", () => {
     expect(calls[0].opts.body).toBeUndefined();
   });
 
+  it("caller_did false sends no actor; any other value raises before anything is sent", () => {
+    const { calls } = run(`return provisioner(${CTX}, "GET", "/v1/public/collections", nil, nil, nil, false)`);
+    expect(calls[0].opts.headers).toEqual({ Authorization: `Bearer ${TOKEN}` });
+    for (const value of ['"did:plc:mallory"', "true", '""', "0"]) {
+      const { r1, calls } = run(`
+        local ok, err = pcall(provisioner, ${CTX}, "GET", "/v1/plans", nil, nil, nil, ${value})
+        return { ok = ok, err = tostring(err) }`);
+      expect(r1.ok).toBe(false);
+      expect(r1.err).toContain("caller_did must be nil or false");
+      expect(calls).toEqual([]);
+    }
+  });
+
   it("a missing URL or token is a transport failure, and nothing is sent", () => {
     for (const env of ['{ PROVISIONER_TOKEN = "tok" }', '{ PROVISIONER_URL = "http://p", PROVISIONER_TOKEN = "" }', "nil"]) {
       const { r1, r2, calls } = run(
