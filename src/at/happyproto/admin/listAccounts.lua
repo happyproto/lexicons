@@ -29,6 +29,7 @@ local function project(p)
     observedState = text_or_nil(p.observed_state),
     plan = text_or_nil(p.plan),
     host = text_or_nil(p.host),
+    billingStatus = text_or_nil(p.billing_status),
     org = text_or_nil(p.org),
   }
 end
@@ -44,6 +45,7 @@ local function account(a)
     suspended = a.suspended == true,
     billingStatus = text_or_nil(a.billing_status) or "none",
     billingModel = text_or_nil(a.billing_model),
+    billingLapsed = flag(a.billing_lapsed),
     holdReason = text_or_nil(a.hold_reason),
     orgs = number_or_nil(a.orgs) or 0,
     projects = list(a.projects, project),

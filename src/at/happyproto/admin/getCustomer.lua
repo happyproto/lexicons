@@ -49,6 +49,11 @@ local function billing(b)
   }
 end
 
+local function profile(p)
+  if type(p) ~= "table" or type(p.customer_id) ~= "string" then return nil end
+  return { provider = text_or_nil(p.provider), livemode = flag(p.livemode), customerId = p.customer_id }
+end
+
 local function org(o)
   if type(o) ~= "table" or type(o.did) ~= "string" then return nil end
   return {
@@ -126,6 +131,10 @@ function handle(input, ctx)
     emailConfirmed = flag(a.email_confirmed),
     suspension = suspension,
     billing = billing(a.billing),
+    billingStatus = text_or_nil(a.billing_status),
+    billingModel = text_or_nil(a.billing_model),
+    billingLapsed = flag(a.billing_lapsed),
+    billingProfile = profile(a.billing_profile),
     orgs = list(a.orgs, org),
     projects = list(a.projects, project),
     deletedProjects = list(a.deleted_projects, deleted),

@@ -135,6 +135,30 @@
         "estimatedBytes": {
           "type": "integer",
           "description": "Its share of the store's database, by record count."
+        },
+        "trend": {
+          "type": "array",
+          "description": "Its records each day of the last 30, from the hourly snapshots.",
+          "items": {
+            "type": "ref",
+            "ref": "#day"
+          }
+        }
+      }
+    },
+    "day": {
+      "type": "object",
+      "required": [
+        "day",
+        "records"
+      ],
+      "properties": {
+        "day": {
+          "type": "string",
+          "description": "UTC date, YYYY-MM-DD."
+        },
+        "records": {
+          "type": "integer"
         }
       }
     }

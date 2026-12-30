@@ -131,10 +131,15 @@
           "type": "boolean"
         },
         "billingStatus": {
-          "type": "string"
+          "type": "string",
+          "description": "The best of the account's subscription and those of the projects it pays for: a customer on per-project billing has no account subscription."
         },
         "billingModel": {
           "type": "string"
+        },
+        "billingLapsed": {
+          "type": "boolean",
+          "description": "Whether a project subscription it pays is past due or unpaid, which the best status can hide."
         },
         "holdReason": {
           "type": "string"
@@ -173,6 +178,20 @@
         },
         "host": {
           "type": "string"
+        },
+        "billingStatus": {
+          "type": "string",
+          "knownValues": [
+            "active",
+            "trialing",
+            "past_due",
+            "unpaid",
+            "incomplete",
+            "paused",
+            "canceled",
+            "none"
+          ],
+          "description": "The project's own subscription's status; none without one."
         },
         "org": {
           "type": "string",

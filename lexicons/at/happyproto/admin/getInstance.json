@@ -139,6 +139,10 @@
         "version": {
           "type": "string"
         },
+        "versionLabel": {
+          "type": "string",
+          "description": "The HappyView version the build carries, when known, e.g. 3.0.0-alpha.41."
+        },
         "desiredState": {
           "type": "string"
         },
@@ -489,6 +493,13 @@
         "projectedMonthEnd": {
           "type": "ref",
           "ref": "at.happyproto.server.getRecordsUsage#pair"
+        },
+        "days": {
+          "type": "array",
+          "items": {
+            "type": "ref",
+            "ref": "at.happyproto.server.getRecordsUsage#day"
+          }
         },
         "source": {
           "type": "string"

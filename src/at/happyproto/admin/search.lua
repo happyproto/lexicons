@@ -42,6 +42,7 @@ local function customer(h)
     emailConfirmed = flag(h.email_confirmed),
     cohort = text_or_nil(h.cohort),
     billingStatus = text_or_nil(h.billing_status),
+    billingLapsed = flag(h.billing_lapsed),
     suspended = h.suspended == true,
     projects = number_or_nil(h.projects) or 0,
   }

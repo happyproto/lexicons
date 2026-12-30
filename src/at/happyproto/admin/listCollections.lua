@@ -21,6 +21,11 @@ local function list(v, map)
   return json.to_array(out)
 end
 
+local function day(d)
+  if type(d) ~= "table" or type(d.day) ~= "string" or type(d.records) ~= "number" then return nil end
+  return { day = d.day, records = d.records }
+end
+
 local function collection(c)
   if type(c) ~= "table" or type(c.nsid) ~= "string" then return nil end
   return {
@@ -31,6 +36,7 @@ local function collection(c)
     configured = flag(c.configured),
     growth7d = number_or_nil(c.growth_7d),
     estimatedBytes = number_or_nil(c.estimated_bytes),
+    trend = list(c.trend, day),
   }
 end
 
