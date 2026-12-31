@@ -51,6 +51,7 @@ local function day(d)
   return {
     day = d.day,
     records = number_or_nil(d.records),
+    repos = number_or_nil(d.repos),
     subscribers = number_or_nil(d.subscribers),
     crawl = text_or_nil(d.crawl),
   }
@@ -75,6 +76,7 @@ function handle(input, ctx)
       nsid = text_or_nil(c.nsid) or nsid,
       hour = text_or_nil(c.hour),
       records = number_or_nil(c.records),
+      repos = number_or_nil(c.repos),
       subscribers = number_or_nil(c.subscribers),
       crawl = text_or_nil(c.crawl),
       configured = flag(c.configured),

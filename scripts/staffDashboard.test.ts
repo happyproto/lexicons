@@ -1,10 +1,10 @@
 /**
  * The staff dashboard's reads, executed: admin.getOverview, getStoreStatus,
- * search, listAccounts, listOrgs, getCustomer, getOrg, getInstance, listCollections,
- * getCollection and getFleet's new fields, and the staff actions on a project
- * (stop, start, retry, upgrade, move, and following an operation). Each runs
- * under Lua against the provisioner's shapes, and every full answer is checked
- * against its lexicon.
+ * search, matchAccounts, listAccounts, listOrgs, getCustomer, getOrg, getInstance,
+ * listCollections, getCollection and getFleet's new fields, and the staff
+ * actions on a project (stop, start, retry, upgrade, move, and following an
+ * operation). Each runs under Lua against the provisioner's shapes, and every
+ * full answer is checked against its lexicon.
  */
 import { jsonToLex, Lexicons } from "@atproto/lexicon";
 import { describe, expect, test } from "bun:test";
@@ -22,6 +22,7 @@ const NAMES = [
   "getOverview",
   "getStoreStatus",
   "search",
+  "matchAccounts",
   "listAccounts",
   "listOrgs",
   "getCustomer",
@@ -282,6 +283,7 @@ const COLLECTION = {
   nsid: "app.example.post",
   hour: "2026-12-27T10:00:00Z",
   records: 1600,
+  repos: 160,
   subscribers: 2,
   crawl: "done",
   configured: true,
@@ -291,7 +293,7 @@ const COLLECTION = {
   growth_per_day: 85.5,
   trend: [
     { day: "2026-12-20", records: 1000 },
-    { day: "2026-12-27", records: 1600, subscribers: 2, crawl: "done" },
+    { day: "2026-12-27", records: 1600, repos: 160, subscribers: 2, crawl: "done" },
   ],
   projects: {
     hour: "2026-12-27T10:00:00Z",
@@ -307,6 +309,7 @@ describe("staff dashboard scripts", () => {
       getOverview: {},
       getStoreStatus: {},
       search: { q: "alice" },
+      matchAccounts: { dids: ["did:plc:alice"] },
       listAccounts: {},
       listOrgs: {},
       getCustomer: { did: "did:plc:alice" },
@@ -377,6 +380,24 @@ describe("staff dashboard scripts", () => {
     expect(out.projects.more).toBe(true);
     for (const q of ["   ", "x".repeat(257)]) {
       const bad = run("search", { q }, {});
+      expect(bad.out.error).toBe("InvalidRequest");
+      expect(bad.urls).toEqual([]);
+    }
+  });
+
+  it("matchAccounts maps the customers and orgs among the DIDs, and refuses no DIDs, too many, or a non-DID", () => {
+    const body = {
+      customers: { hits: [{ did: "did:plc:bob", email: "b@example.com", email_confirmed: true, cohort: "open_beta", billing_status: "none", suspended: false, projects: 0 }], more: false },
+      orgs: { hits: [{ did: ORG, handle: "team.example", name: "Team", status: "connected", projects: 1 }], more: false },
+    };
+    const { out, urls } = run("matchAccounts", { dids: ["did:plc:bob", ORG] }, { "/v1/admin/search/dids?dids=did%3Aplc%3Abob,did%3Aplc%3Aorgteam": { body } });
+    valid("matchAccounts", out);
+    expect(urls).toEqual([`${BASE}/v1/admin/search/dids?dids=did%3Aplc%3Abob,did%3Aplc%3Aorgteam`]);
+    expect(out.customers.hits[0]).toEqual({ did: "did:plc:bob", email: "b@example.com", emailConfirmed: true, cohort: "open_beta", billingStatus: "none", suspended: false, projects: 0 });
+    expect(out.orgs.hits[0].handle).toBe("team.example");
+    const many = Array.from({ length: 101 }, (_, i) => `did:plc:n${i}`);
+    for (const dids of [[], many, ["alice"]]) {
+      const bad = run("matchAccounts", { dids }, {});
       expect(bad.out.error).toBe("InvalidRequest");
       expect(bad.urls).toEqual([]);
     }
@@ -507,11 +528,12 @@ describe("staff dashboard scripts", () => {
       hour: "2026-12-27T10:00:00Z",
       total_records: 2000,
       database_bytes: 2000000,
-      collections: [{ nsid: "app.example.post", records: 1600, subscribers: 2, crawl: "done", configured: true, growth_7d: 600, estimated_bytes: 1600000, trend: [{ day: "2026-12-20", records: 1000 }, { day: "bad" }] }],
+      collections: [{ nsid: "app.example.post", records: 1600, repos: 160, subscribers: 2, crawl: "done", configured: true, growth_7d: 600, estimated_bytes: 1600000, trend: [{ day: "2026-12-20", records: 1000 }, { day: "bad" }] }],
     };
     const { out } = run("listCollections", {}, { "/v1/admin/collections": { body } });
     valid("listCollections", out);
     expect(out.collections[0].growth7d).toBe(600);
+    expect(out.collections[0].repos).toBe(160);
     expect(out.collections[0].trend).toEqual([{ day: "2026-12-20", records: 1000 }]);
   });
 
@@ -521,7 +543,8 @@ describe("staff dashboard scripts", () => {
     valid("getCollection", out);
     expect(out.collection.shareBasisPoints).toBe(8000);
     expect(out.collection.growthPerDay).toBe(86);
-    expect(out.collection.trend[1]).toEqual({ day: "2026-12-27", records: 1600, subscribers: 2, crawl: "done" });
+    expect(out.collection.repos).toBe(160);
+    expect(out.collection.trend[1]).toEqual({ day: "2026-12-27", records: 1600, repos: 160, subscribers: 2, crawl: "done" });
     expect(out.collection.projects.items[0].org).toEqual({ handle: "team.example", name: "Team" });
     expect(run("getCollection", { nsid: "not an nsid" }, {}).out.error).toBe("InvalidRequest");
   });

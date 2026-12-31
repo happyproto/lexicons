@@ -24,6 +24,7 @@ const SCRIPTS: Record<string, string> = {};
 for (const name of [
   "group/list",
   "group/discover",
+  "group/getAvatar",
   "group/listInvites",
   "group/acceptInvite",
   "group/acceptMove",
@@ -629,6 +630,74 @@ describe("group.discover", () => {
       stub(`{ { did = "${KNOWN}" } }`),
     );
     expect(out.error).toBe("GroupsUnavailable");
+  });
+});
+
+const OTHER_GROUP = "did:plc:othergroup";
+const avatarStub = ({
+  member = "true",
+  avatar = `{ cid = "bafkreiavatar", mime_type = "image/png", size = 4, bytes = { ["$bytes"] = "iVBORw" } }`,
+} = {}) => `
+package.preload["happyview.groups"] = function()
+  return {
+    is_member = function(group, did)
+      __calls[#__calls + 1] = { fn = "is_member", group = group, did = did }
+      return ${member}
+    end,
+    avatar = function(group)
+      __calls[#__calls + 1] = { fn = "avatar", group = group }
+      return ${avatar}
+    end,
+  }
+end`;
+const AVATAR_FNS = ["is_member", "avatar"];
+const called = (calls: any[]) => calls.filter((c) => AVATAR_FNS.includes(c.fn)).map((c) => `${c.fn} ${c.group}`);
+
+describe("group.getAvatar", () => {
+  it("reads a member's group avatar as them and serves its bytes", () => {
+    const { out, calls } = run("group/getAvatar", `{ did = "${GROUP}" }`, {}, avatarStub());
+    expect(out).toEqual({ $bytes: "iVBORw", mimeType: "image/png" });
+    expect(called(calls)).toEqual([`is_member ${GROUP}`, `avatar ${GROUP}`]);
+    expect(calls.find((c) => c.fn === "is_member")).toMatchObject({ did: "did:plc:alice" });
+  });
+
+  it("reads each group's avatar from that group, every time", () => {
+    const first = run("group/getAvatar", `{ did = "${GROUP}" }`, {}, avatarStub());
+    const second = run("group/getAvatar", `{ did = "${OTHER_GROUP}" }`, {}, avatarStub());
+    expect(called(first.calls)).toEqual([`is_member ${GROUP}`, `avatar ${GROUP}`]);
+    expect(called(second.calls)).toEqual([`is_member ${OTHER_GROUP}`, `avatar ${OTHER_GROUP}`]);
+  });
+
+  it("encodes bytes that arrive as text", () => {
+    for (const [text, base64] of [["Man", "TWFu"], ["Ma", "TWE="], ["M", "TQ=="]]) {
+      const avatar = `{ cid = "bafkreiavatar", mime_type = "image/gif", size = ${text.length}, bytes = "${text}" }`;
+      expect(run("group/getAvatar", `{ did = "${GROUP}" }`, {}, avatarStub({ avatar })).out).toEqual({ $bytes: base64, mimeType: "image/gif" });
+    }
+  });
+
+  it("is NotFound for a non-member, without reading the avatar", () => {
+    for (const member of ["false", `error("NOT_AUTHORIZED: refused")`]) {
+      const { out, calls } = run("group/getAvatar", `{ did = "${GROUP}" }`, {}, avatarStub({ member }));
+      expect(out.error).toBe("NotFound");
+      expect(called(calls)).toEqual([`is_member ${GROUP}`]);
+    }
+  });
+
+  it("is NotFound without an avatar, or for an image type it doesn't serve", () => {
+    for (const avatar of [
+      "nil",
+      `error("PDS_ERROR: down")`,
+      `{ cid = "bafkreiavatar", mime_type = "image/svg+xml", size = 4, bytes = "x" }`,
+      `{ cid = "bafkreiavatar", mime_type = "image/bmp", size = 4, bytes = "x" }`,
+      `{ cid = "bafkreiavatar", mime_type = "image/png", size = 4 }`,
+    ]) {
+      expect(run("group/getAvatar", `{ did = "${GROUP}" }`, {}, avatarStub({ avatar })).out.error).toBe("NotFound");
+    }
+  });
+
+  it("refuses a bad DID and a missing plugin", () => {
+    expect(run("group/getAvatar", `{ did = "nope" }`, {}, avatarStub()).out.error).toBe("InvalidRequest");
+    expect(run("group/getAvatar", `{ did = "${GROUP}" }`).out.error).toBe("GroupsUnavailable");
   });
 });
 
