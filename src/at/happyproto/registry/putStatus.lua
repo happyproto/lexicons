@@ -58,11 +58,11 @@ function handle(input, ctx)
   end
 
   -- Only a publisher's statuses about their own indexed releases count, and
-  -- only while the project is a plugin.
+  -- only while the project is a plugin or a template.
   local subject = input.subject
   local name = subject_project(caller, subject)
   if not name or not db.get(subject) or not live_sidecar(our_did, caller, name) then
-    return failure("SubjectNotFound", "subject is not an indexed plugin project or version of yours")
+    return failure("SubjectNotFound", "subject is not an indexed project or version of yours")
   end
 
   if status == "withdrawn" then

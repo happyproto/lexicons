@@ -50,7 +50,7 @@ local function mark_manifest(our_did, did, stored, uri, field)
   -- of one with no sidecar (one a gateway write mirrored) backs no version,
   -- and marking it would write state for a project that is not indexed. A
   -- deleted sidecar keeps its row, so its project's marks are still kept.
-  if not db.get(uri_of(did, SIDECAR, name)) then return end
+  if not release.sidecar(did, name) then return end
   local state = project_state(our_did, did, name) or {}
   state[field] = state[field] or {}
   state[field][uri] = true

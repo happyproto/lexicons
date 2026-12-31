@@ -2768,17 +2768,40 @@ local function channel_deleted(our_did, did, name, channel)
     and state.deletedChannels[channel] == true
 end
 
---- A project's stored sidecar row, or nil when it has none or it was deleted.
---- A deleted sidecar keeps its row, because versions indexed before the
---- delete stay served and their views read it, but the project takes no new
---- releases until the sidecar is written again.
-local function live_sidecar(our_did, did, name)
+--- The sidecar collection of each kind of project, the artifact type its
+--- manifests carry, and the largest template package. Fields of `release`,
+--- not locals, to keep the main chunk under Lua's limit of 200 locals.
+release.SIDECARS = { plugin = SIDECAR, template = "at.happyproto.registry.template" }
+release.TEMPLATE_TYPE = "at.happyproto.template.v1"
+release.MAX_TEMPLATE_PACKAGE = 5242880
+
+--- A project's stored sidecar row and its kind, `plugin` or `template`, or
+--- nil when it has neither. A project has one: each sidecar's indexer refuses
+--- the other kind's while one is stored, deleted or not.
+function release.sidecar(did, name)
   local db = require("happyview.db")
-  local row = db.get(uri_of(did, SIDECAR, name))
+  for _, kind in ipairs({ "plugin", "template" }) do
+    local row = db.get(uri_of(did, release.SIDECARS[kind], name))
+    if row then return row, kind end
+  end
+  return nil
+end
+
+--- The artifact type a manifest of a project of this kind carries.
+function release.artifact_type(kind)
+  return kind == "template" and release.TEMPLATE_TYPE or ARTIFACT_TYPE
+end
+
+--- A project's stored sidecar row and kind, or nil when it has none or it was
+--- deleted. A deleted sidecar keeps its row, because versions indexed before
+--- the delete stay served and their views read it, but the project takes no
+--- new releases until the sidecar is written again.
+local function live_sidecar(our_did, did, name)
+  local row, kind = release.sidecar(did, name)
   if not row then return nil end
   local state = project_state(our_did, did, name)
   if state and state.sidecarDeleted then return nil end
-  return row
+  return row, kind
 end
 
 --- The three parts of a record's at-uri, or nil. Only a DID authority is
@@ -3093,6 +3116,42 @@ local function forbidden_key(t, path)
   return nil
 end
 
+--- Why an artifact's `screenshots` break the rules for them, or nil.
+function release.screenshots_problem(shots)
+  if shots == nil then return nil end
+  if not is_list(shots) then return "screenshots must be a list" end
+  if #shots > 8 then return "screenshots lists more than 8 images" end
+  for i, shot in ipairs(shots) do
+    local problem = image_problem(shot, "screenshots[" .. i .. "]")
+    if problem then return problem end
+  end
+  return nil
+end
+
+--- Why an artifact's `license` or `sections`, which plugins and templates
+--- share, break the rules for them, or nil.
+function release.listing_problem(a)
+  if type(a.license) ~= "string" or a.license == "" then
+    return "license is required"
+  end
+  if #a.license > 256 then return "license is longer than 256 characters" end
+
+  if type(a.sections) ~= "table" then return "sections.description is required" end
+  if a.sections.description == nil then return "sections.description is required" end
+  for key in pairs(a.sections) do
+    if key ~= "description" and key ~= "installation" and key ~= "security" then
+      return "sections." .. tostring(key) .. " is not a section; use description, installation or security"
+    end
+  end
+  for _, name in ipairs({ "description", "installation", "security" }) do
+    if a.sections[name] ~= nil then
+      local problem = text_problem(a.sections[name], "sections." .. name, 2000, 20000)
+      if problem then return problem end
+    end
+  end
+  return nil
+end
+
 --- Every rule an `at.happyproto.plugin.v1` artifact must meet, the first
 --- broken one answered as a sentence naming the field.
 local function artifact_problem(a)
@@ -3113,14 +3172,8 @@ local function artifact_problem(a)
     problem = image_problem(a.banner, "banner")
     if problem then return problem end
   end
-  if a.screenshots ~= nil then
-    if not is_list(a.screenshots) then return "screenshots must be a list" end
-    if #a.screenshots > 8 then return "screenshots lists more than 8 images" end
-    for i, shot in ipairs(a.screenshots) do
-      problem = image_problem(shot, "screenshots[" .. i .. "]")
-      if problem then return problem end
-    end
-  end
+  problem = release.screenshots_problem(a.screenshots)
+  if problem then return problem end
 
   if not PLUGIN_TYPES[a.pluginType] then
     return "pluginType is not auth, library or interpreter"
@@ -3177,26 +3230,115 @@ local function artifact_problem(a)
 
   problem = requires_problem(a.requires)
   if problem then return problem end
+  return release.listing_problem(a)
+end
 
-  if type(a.license) ~= "string" or a.license == "" then
-    return "license is required"
+--- Whether `s` has the shape of an NSID: at least three dot-separated
+--- segments of letters, digits and hyphens, the last a name of letters and
+--- digits that starts with a letter.
+function release.is_nsid(s)
+  if type(s) ~= "string" or #s > 317 then return false end
+  local segments = 0
+  for segment in (s .. "."):gmatch("([^.]*)%.") do
+    segments = segments + 1
+    if #segment > 63 or not segment:match("^[A-Za-z0-9][A-Za-z0-9%-]*$") then return false end
   end
-  if #a.license > 256 then return "license is longer than 256 characters" end
+  return segments >= 3 and s:match("%.[A-Za-z][A-Za-z0-9]*$") ~= nil
+end
 
-  if type(a.sections) ~= "table" then return "sections.description is required" end
-  if a.sections.description == nil then return "sections.description is required" end
-  for key in pairs(a.sections) do
-    if key ~= "description" and key ~= "installation" and key ~= "security" then
-      return "sections." .. tostring(key) .. " is not a section; use description, installation or security"
+--- The most entries each of a template artifact's lists may hold.
+release.TEMPLATE_LISTS = {
+  { "lexicons", 256 }, { "networkLexicons", 256 }, { "scripts", 512 }, { "variables", 64 }, { "clientScopes", 64 },
+}
+
+--- Why a template artifact's `variables` break the lexicon or HappyView's
+--- rules for a script variable, or nil.
+function release.variables_problem(list)
+  local seen = {}
+  for i, v in ipairs(list) do
+    local field = "variables[" .. i .. "]"
+    if type(v) ~= "table" then return field .. " must be an object" end
+    if type(v.name) ~= "string" or #v.name > 128 or not v.name:match("^[A-Z][A-Z0-9_]*$") then
+      return field .. ".name must be uppercase letters, digits and _, starting with a letter"
     end
-  end
-  for _, name in ipairs({ "description", "installation", "security" }) do
-    if a.sections[name] ~= nil then
-      problem = text_problem(a.sections[name], "sections." .. name, 2000, 20000)
-      if problem then return problem end
+    if seen[v.name] then return "variables lists " .. v.name .. " twice" end
+    seen[v.name] = true
+    if v.description == "" then return field .. ".description is required" end
+    local problem = text_problem(v.description, field .. ".description", 300, 3000)
+    if problem then return problem end
+    if v.required ~= nil and type(v.required) ~= "boolean" then
+      return field .. ".required must be true or false"
+    end
+    if v.default ~= nil and (type(v.default) ~= "string" or #v.default > 3000) then
+      return field .. ".default must be a string of at most 3000 characters"
     end
   end
   return nil
+end
+
+--- Every rule an `at.happyproto.template.v1` artifact must meet, the first
+--- broken one answered as a sentence naming the field. Whether `templateId`
+--- is the project's name is left to the caller, which knows the project.
+function release.template_problem(a)
+  if type(a) ~= "table" then return "the artifact is missing" end
+  if a["$type"] ~= nil and a["$type"] ~= release.TEMPLATE_TYPE then
+    return "the artifact is not an " .. release.TEMPLATE_TYPE
+  end
+  local forbidden = forbidden_key(a, "")
+  if forbidden then
+    return forbidden .. " is not allowed; blobs are verified by their CIDs"
+  end
+
+  local problem = blob_problem(a.package, "package", { ["application/gzip"] = true }, release.MAX_TEMPLATE_PACKAGE)
+  if problem then return problem end
+  problem = release.screenshots_problem(a.screenshots)
+  if problem then return problem end
+
+  if not is_project_name(a.templateId) then
+    return "templateId must be 1 to 64 lowercase letters, digits and interior hyphens"
+  end
+  problem = range_problem(a.happyview)
+  if problem then return "happyview " .. problem end
+
+  problem = requires_problem(a.requires)
+  if problem then return problem end
+  for key in pairs(a.requires or {}) do
+    if key:sub(1, 4) == "env:" then
+      return "requires cannot name " .. key .. "; the HappyView requirement goes in happyview"
+    end
+  end
+
+  for _, entry in ipairs(release.TEMPLATE_LISTS) do
+    local field, max = entry[1], entry[2]
+    local list = a[field]
+    if list ~= nil then
+      if not is_list(list) then return field .. " must be a list" end
+      if #list > max then return field .. " lists more than " .. max .. " entries" end
+    end
+  end
+  for _, field in ipairs({ "lexicons", "networkLexicons" }) do
+    for i, nsid in ipairs(a[field] or {}) do
+      if not release.is_nsid(nsid) then return field .. "[" .. i .. "] is not an NSID" end
+    end
+  end
+  if a.scripts ~= nil then
+    problem = string_list_problem(a.scripts, "scripts", 512)
+    if problem then return problem end
+  end
+  if a.clientScopes ~= nil then
+    problem = string_list_problem(a.clientScopes, "clientScopes", 512)
+    if problem then return problem end
+    for i, scope in ipairs(a.clientScopes) do
+      if scope == "" or scope:find("[ \t\r\n]") then
+        return "clientScopes[" .. i .. "] must be one word"
+      end
+    end
+  end
+  if a.variables ~= nil then
+    problem = release.variables_problem(a.variables)
+    if problem then return problem end
+  end
+  return release.listing_problem(a)
 end
 
 --- Names no sidecar may take. HappyView publishes its own releases as
@@ -3208,13 +3350,14 @@ local RESERVED_NAMES = { happyview = true }
 --- The most authors, and the most security contacts, a sidecar may list.
 local MAX_PEOPLE = 20
 
---- Every rule the `at.happyproto.registry.project` sidecar must meet. It is
---- what makes a project a plugin, so it must point at the project and at a
---- publication in its own repo: one pointing elsewhere would let a publisher
---- dress another project up as theirs. The publication is keyed by a TID, as
---- its lexicon says, or by the project's name, as the registry first wrote
---- them.
-local function sidecar_problem(r, did, name)
+--- Every rule a sidecar must meet: `at.happyproto.registry.project`, or
+--- `at.happyproto.registry.template` when `kind` is `template`. It is what
+--- makes a project a plugin or a template, so it must point at the project
+--- and at a publication in its own repo: one pointing elsewhere would let a
+--- publisher dress another project up as theirs. The publication is keyed by
+--- a TID, as its lexicon says, or by the project's name, as the registry
+--- first wrote them.
+local function sidecar_problem(r, did, name, kind)
   if type(r) ~= "table" then return "the record has no body" end
   if not is_did(did) or not is_project_name(name) then
     return "the record key is not a project name"
@@ -3233,7 +3376,11 @@ local function sidecar_problem(r, did, name)
   if not is_cid(publication.cid) then
     return "publication.cid is not a CID"
   end
-  if not PLUGIN_TYPES[r.pluginType] then
+  if kind == "template" then
+    if r.kind ~= nil and not is_project_name(r.kind) then
+      return "kind must be 1 to 64 lowercase letters, digits and interior hyphens"
+    end
+  elseif not PLUGIN_TYPES[r.pluginType] then
     return "pluginType is not auth, library or interpreter"
   end
 
@@ -3288,21 +3435,22 @@ local function sidecar_problem(r, did, name)
   return nil
 end
 
---- The manifest's one plugin artifact. A manifest may carry other
---- ecosystems' artifacts beside it, but two of ours would leave which one to
---- install up to the reader.
-local function manifest_artifact(manifest)
+--- The manifest's one artifact of `artifact_type`, a plugin's when it is
+--- nil. A manifest may carry other ecosystems' artifacts beside it, but two
+--- of ours would leave which one to install up to the reader.
+local function manifest_artifact(manifest, artifact_type)
+  artifact_type = artifact_type or ARTIFACT_TYPE
   if type(manifest) ~= "table" or not is_list(manifest.artifacts) then
     return nil, "the manifest has no artifacts"
   end
   local found
   for _, a in ipairs(manifest.artifacts) do
-    if type(a) == "table" and a["$type"] == ARTIFACT_TYPE then
-      if found then return nil, "the manifest carries more than one " .. ARTIFACT_TYPE end
+    if type(a) == "table" and a["$type"] == artifact_type then
+      if found then return nil, "the manifest carries more than one " .. artifact_type end
       found = a
     end
   end
-  if not found then return nil, "the manifest carries no " .. ARTIFACT_TYPE end
+  if not found then return nil, "the manifest carries no " .. artifact_type end
   return found, nil
 end
 
@@ -3650,12 +3798,14 @@ local function project_record_problem(our_did, did, name, r)
     -- repo's project would hand that repo this name's installs.
     return "renamedTo is not a project of this repo"
   end
-  if not live_sidecar(our_did, did, name) then return "the project has no plugin sidecar" end
+  if not live_sidecar(our_did, did, name) then return "the project has no sidecar" end
   return nil
 end
 
---- A software.release.manifest of `did`: exactly one valid plugin artifact,
---- for an indexed project of the same repo with a live sidecar of its type.
+--- A software.release.manifest of `did`: exactly one valid artifact of its
+--- project's kind, for an indexed project of the same repo with a live
+--- sidecar: a plugin of the sidecar's type, or a template whose id is the
+--- project's name.
 local function manifest_record_problem(our_did, did, r)
   local db = require("happyview.db")
   if type(r) ~= "table" then return "the record has no body" end
@@ -3663,10 +3813,16 @@ local function manifest_record_problem(our_did, did, r)
   if project_did ~= did or collection ~= PROJECT or not is_project_name(name) then
     return "the manifest names no project of its own repo"
   end
-  local sidecar = live_sidecar(our_did, did, name)
-  if not sidecar then return "the manifest's project has no plugin sidecar" end
+  local sidecar, kind = live_sidecar(our_did, did, name)
+  if not sidecar then return "the manifest's project has no sidecar" end
   if not db.get(r.project) then return "the manifest's project is not indexed" end
-  local artifact, problem = manifest_artifact(r)
+  local artifact, problem = manifest_artifact(r, release.artifact_type(kind))
+  if kind == "template" then
+    problem = problem or release.template_problem(artifact)
+    if problem then return problem end
+    if artifact.templateId ~= name then return "templateId is not the project's name" end
+    return nil
+  end
   problem = problem or artifact_problem(artifact)
   if problem then return problem end
   if artifact.pluginType ~= (sidecar.record or {}).pluginType then
@@ -3686,7 +3842,7 @@ local function version_record_problem(our_did, did, name, version, r)
   if type(r) ~= "table" or r.version ~= version or r.project ~= uri_of(did, PROJECT, name) then
     return "the version does not match its key"
   end
-  if not live_sidecar(our_did, did, name) then return "the version's project has no plugin sidecar" end
+  if not live_sidecar(our_did, did, name) then return "the version's project has no sidecar" end
   local ref = r.manifest
   if type(ref) ~= "table" or type(ref.cid) ~= "string" then
     return "the version has no manifest reference"
@@ -3752,7 +3908,7 @@ local function channel_record_problem(our_did, did, name, channel, r)
     or (r.name or r.channel) ~= channel or r.project ~= uri_of(did, PROJECT, name) then
     return "the channel does not match its key"
   end
-  if not live_sidecar(our_did, did, name) then return "the channel's project has no plugin sidecar" end
+  if not live_sidecar(our_did, did, name) then return "the channel's project has no sidecar" end
   local ref = r.version
   local version_did, collection
   if type(ref) == "table" then version_did, collection = parse_uri(ref.uri) end
@@ -3793,7 +3949,7 @@ local function status_record_problem(our_did, did, r)
     name = split_rkey(rkey)
   end
   if not name then return "subject is not a version or project" end
-  if not live_sidecar(our_did, did, name) then return "the project has no plugin sidecar" end
+  if not live_sidecar(our_did, did, name) then return "the project has no sidecar" end
   if not db.get(r.subject) then return "subject is not indexed" end
 
   if type(r.status) ~= "string" or r.status == "" or #r.status > 64 then
@@ -3821,6 +3977,88 @@ local function status_record_problem(our_did, did, r)
     end
   end
   return nil
+end
+
+--- What a sidecar's record.index script does with an event, for a sidecar of
+--- `kind`, `plugin` or `template`: true stores it, nil skips it.
+---
+--- Every other release record is judged against a live sidecar, so this one
+--- is judged on its own: the gateway writes it before the project, and
+--- waiting for the project here would leave the project with nothing to be
+--- judged against.
+---
+--- The sidecar pins its publication by CID, so a new sidecar is the only
+--- event that says the publication changed. Each new one re-reads it in a
+--- job: a publication is not indexed, and fetching it here would spend a
+--- record event's budget on another repo's network round trip.
+---
+--- A delete keeps the row, because versions already indexed stay served and
+--- their views read it, and marks the project's state so it takes no new
+--- releases. Writing the sidecar again clears the mark.
+---
+--- Every other record is indexed only while a live sidecar exists, and one
+--- that arrived without one was skipped for good. So a sidecar that arrives,
+--- or comes back, after the project's records queues
+--- registry.backfill-project, which reads them from the publisher's PDS and
+--- stores those the indexers would have taken. A replay or an edit of a live
+--- sidecar queues none: nothing was skipped meanwhile.
+---
+--- A project is a plugin or a template for good. Its manifests were checked
+--- as that kind when indexed, so a sidecar of the other kind, deleted or
+--- not, keeps this one out.
+function release.index_sidecar(our_did, input, kind)
+  local log = require("internal.logging")
+  local db = require("happyview.db")
+  local jobs = require("happyview.jobs")
+  local did, name, r = input.did, input.rkey, input.record
+
+  if input.action == "delete" then
+    -- Only a sidecar the registry stored has a project to withdraw; marking
+    -- any other would write state for a project that was never indexed.
+    if is_project_name(name) and db.get(input.uri) then
+      local state = project_state(our_did, did, name) or {}
+      state.sidecarDeleted = true
+      save_project_state(our_did, did, name, state)
+      log.info("registry: sidecar deleted; the project takes no new releases", { did = did, name = name })
+    end
+    return nil
+  end
+
+  local problem = sidecar_problem(r, did, name, kind)
+  local _, held = release.sidecar(did, name)
+  if not problem and held and held ~= kind then
+    problem = "the project is already a " .. held
+  end
+  if problem then
+    log.info("registry: sidecar refused", { did = did, name = name, reason = problem })
+    return nil
+  end
+
+  local stored = prior_row(input.uri, input.record)
+  -- Every manifest was checked against the sidecar's type when indexed, so a
+  -- new type would leave them all of the wrong one.
+  if kind == "plugin" and stored and (stored.record or {}).pluginType ~= r.pluginType then
+    log.warn("registry: sidecar changed its plugin type; keeping the first", { did = did, name = name })
+    return nil
+  end
+
+  local state = project_state(our_did, did, name)
+  local revived = state and state.sidecarDeleted
+  -- A replayed cursor: the publication it pins is already being fetched.
+  if stored and not revived and same_value(stored.record, r) then return nil end
+
+  if revived then
+    state.sidecarDeleted = nil
+    save_project_state(our_did, did, name, state)
+  end
+
+  jobs.create("registry.fetch-publication", {
+    did = did, name = name, uri = r.publication.uri, cid = r.publication.cid,
+  })
+  if not stored or revived then
+    jobs.create("registry.backfill-project", { did = did, name = name })
+  end
+  return true
 end
 -- @endblock
 
@@ -3967,9 +4205,10 @@ local function registry_page(input)
   return math.tointeger(limit) or limit, input.cursor
 end
 
---- The page on happyproto.at a plugin's publication links to.
-local function plugin_page_url(did, name)
-  return "https://happyproto.at/plugins/" .. did .. "/" .. name
+--- The page on happyproto.at a project's publication links to: a plugin's
+--- under /plugins, a template's under /templates.
+local function page_url(did, name, kind)
+  return "https://happyproto.at/" .. (kind == "template" and "templates" or "plugins") .. "/" .. did .. "/" .. name
 end
 
 --- Seconds since the epoch for an RFC 3339 UTC timestamp, or nil. Worked out
@@ -4070,7 +4309,8 @@ local function version_view(our_did, did, name, version, opts)
   if not row or type(row.record) ~= "table" or not state then return nil end
   local manifest = type(state.manifestUri) == "string" and db.get(state.manifestUri) or nil
   if not manifest or manifest.cid ~= state.manifestCid then return nil end
-  local artifact = manifest_artifact(manifest.record)
+  local _, kind = release.sidecar(did, name)
+  local artifact = manifest_artifact(manifest.record, release.artifact_type(kind))
   if not artifact then return nil end
 
   local project_statuses = opts.project_statuses or statuses_about(did, uri_of(did, PROJECT, name))
@@ -4123,8 +4363,8 @@ local function declared_list(list, keys)
   return json.to_array(out)
 end
 
---- The `projectView` of a plugin project, or nil when it has no sidecar or
---- its project is not indexed.
+--- The `projectView` of a plugin or template project, or nil when it has no
+--- sidecar or its project is not indexed.
 ---
 --- A deleted sidecar keeps its row, but the project no longer answers: it is
 --- left out of search and getProject, and its channels stop resolving, so no
@@ -4135,7 +4375,7 @@ end
 --- only leaves it out.
 local function project_view(our_did, did, name, handle)
   local db = require("happyview.db")
-  local sidecar = db.get(uri_of(did, SIDECAR, name))
+  local sidecar, kind = release.sidecar(did, name)
   if not sidecar or type(sidecar.record) ~= "table" then return nil end
   local s = sidecar.record
   local project_uri = uri_of(did, PROJECT, name)
@@ -4157,7 +4397,7 @@ local function project_view(our_did, did, name, handle)
     }
   else
     -- Not fetched yet: the sidecar's pin and the project's own name stand in.
-    publication = { uri = pin.uri, cid = pin.cid, name = name, url = plugin_page_url(did, name) }
+    publication = { uri = pin.uri, cid = pin.cid, name = name, url = page_url(did, name, kind) }
   end
 
   local project_statuses = statuses_about(did, project_uri)
@@ -4204,9 +4444,11 @@ local function project_view(our_did, did, name, handle)
     did = did,
     handle = handle or nil,
     name = name,
-    sidecar = { uri = sidecar.uri or uri_of(did, SIDECAR, name), cid = sidecar.cid },
+    type = kind,
+    sidecar = { uri = sidecar.uri or uri_of(did, release.SIDECARS[kind], name), cid = sidecar.cid },
     publication = publication,
-    pluginType = s.pluginType,
+    pluginType = kind == "plugin" and text_or_nil(s.pluginType) or nil,
+    kind = kind == "template" and text_or_nil(s.kind) or nil,
     keywords = json.to_array(type(s.keywords) == "table" and s.keywords or {}),
     authors = declared_list(s.authors, { "name", "url", "email" }),
     security = declared_list(s.security, { "url", "email" }),

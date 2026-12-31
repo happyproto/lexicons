@@ -108,7 +108,7 @@
         },
         {
           "name": "ProjectMissing",
-          "description": "The caller has no project of that name, or the registry has not indexed its at.happyproto.registry.project record. Call putProject first."
+          "description": "The caller has no project of that name, or the registry has not indexed its sidecar record. Call putProject first."
         },
         {
           "name": "VersionNotFound",

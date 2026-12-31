@@ -1,9 +1,10 @@
 -- at.happyproto.registry.putProject
 --
--- Create or update a plugin project in the caller's repo: its
+-- Create or update a plugin or template project in the caller's repo: its
 -- software.release.project, the site.standard.publication that holds its
--- display name, and the at.happyproto.registry.project sidecar that makes it
--- a plugin.
+-- display name, and the sidecar that makes it a plugin
+-- (at.happyproto.registry.project, from `project`) or a template
+-- (at.happyproto.registry.template, from `template`).
 --
 -- Records are written one at a time, so the order is what keeps the index
 -- whole: the publication first, then the sidecar that pins it, then the
@@ -72,11 +73,11 @@ local function publication_problem(p)
   return nil
 end
 
-local function publication_record(did, name, p)
+local function publication_record(did, name, kind, p)
   return {
     ["$type"] = PUBLICATION,
     name = p.name,
-    url = plugin_page_url(did, name),
+    url = page_url(did, name, kind),
     description = p.description,
     icon = p.icon,
   }
@@ -100,15 +101,16 @@ end
 
 --- Only the fields the sidecar lexicon declares are carried over, so nothing
 --- else a client sends ends up in the publisher's repo.
-local function sidecar_record(did, name, project, pin)
+local function sidecar_record(did, name, kind, facts, pin)
   return {
-    ["$type"] = SIDECAR,
+    ["$type"] = release.SIDECARS[kind],
     project = uri_of(did, PROJECT, name),
     publication = pin,
-    pluginType = project.pluginType,
-    keywords = project.keywords,
-    authors = project.authors,
-    security = project.security,
+    pluginType = kind == "plugin" and facts.pluginType or nil,
+    kind = kind == "template" and facts.kind or nil,
+    keywords = facts.keywords,
+    authors = facts.authors,
+    security = facts.security,
   }
 end
 
@@ -124,8 +126,13 @@ function handle(input, ctx)
   end
   local problem = publication_problem(input.publication)
   if problem then return failure("InvalidRecord", problem) end
-  if type(input.project) ~= "table" then
-    return failure("InvalidRecord", "project is missing")
+  if input.project ~= nil and input.template ~= nil then
+    return failure("InvalidRecord", "give project for a plugin or template for a template, not both")
+  end
+  local kind = input.template ~= nil and "template" or "plugin"
+  local facts = input.template or input.project
+  if type(facts) ~= "table" then
+    return failure("InvalidRecord", (kind == "template" and "template" or "project") .. " is missing")
   end
 
   -- The sidecar is checked as the record it will be. Without a caller there
@@ -135,16 +142,22 @@ function handle(input, ctx)
   local caller = ctx.caller_did
   local owner = is_did(caller) and caller or our_did
   problem = sidecar_problem(
-    sidecar_record(owner, name, input.project, { uri = uri_of(owner, PUBLICATION, name), cid = "bafyreiunwritten" }),
-    owner, name
+    sidecar_record(owner, name, kind, facts, { uri = uri_of(owner, PUBLICATION, name), cid = "bafyreiunwritten" }),
+    owner, name, kind
   )
   if problem then return failure("InvalidRecord", problem) end
 
   local project_uri, sidecar_uri, publication_uri, name_keyed_uri
   local project_row, sidecar_row
   if caller then
+    -- A project is a plugin or a template for good: the indexer refuses a
+    -- sidecar of the other kind once it holds one.
+    local _, held = release.sidecar(caller, name)
+    if held and held ~= kind then
+      return failure("InvalidRecord", "the project is a " .. held .. ", and cannot become a " .. kind)
+    end
     project_uri = uri_of(caller, PROJECT, name)
-    sidecar_uri = uri_of(caller, SIDECAR, name)
+    sidecar_uri = uri_of(caller, release.SIDECARS[kind], name)
     project_row, sidecar_row = db.get(project_uri), current_sidecar(sidecar_uri)
     local pin = sidecar_row and (sidecar_row.record or {}).publication
     local pinned_did, collection, rkey = parse_uri(type(pin) == "table" and pin.uri)
@@ -160,8 +173,8 @@ function handle(input, ctx)
     -- sidecar's first type, so a change could only leave the two apart. The
     -- index holds that type; the PDS's sidecar stands in until it has one.
     local typed = db.get(sidecar_uri) or sidecar_row
-    local stored_type = typed and (typed.record or {}).pluginType
-    if stored_type and stored_type ~= input.project.pluginType then
+    local stored_type = kind == "plugin" and typed and (typed.record or {}).pluginType
+    if stored_type and stored_type ~= facts.pluginType then
       return failure("InvalidRecord", "pluginType cannot change once published; it is " .. tostring(stored_type))
     end
     -- Checked before anything is written, so a stale read never leaves a
@@ -196,12 +209,12 @@ function handle(input, ctx)
   local created = project_row == nil
 
   local publication, err = caller_write(publication_uri and "put" or "create", publication_uri or PUBLICATION,
-    publication_record(caller, name, input.publication), {})
+    publication_record(caller, name, kind, input.publication), {})
   if not publication then return refused("publication", err) end
 
   local sidecar
   sidecar, err = caller_write("put", sidecar_uri,
-    sidecar_record(caller, name, input.project, publication), { swap_cid = input.swapCid })
+    sidecar_record(caller, name, kind, facts, publication), { swap_cid = input.swapCid })
   if not sidecar then
     if not publication_uri then
       local now, problem, _, missing = pds_record(sidecar_uri)
@@ -214,7 +227,7 @@ function handle(input, ctx)
         })
       end
     end
-    return refused("plugin sidecar", err)
+    return refused(kind .. " sidecar", err)
   end
   if name_keyed_uri then discard(name_keyed_uri, "the sidecar pins its replacement") end
 

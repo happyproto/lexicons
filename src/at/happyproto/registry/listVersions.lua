@@ -2,7 +2,8 @@
 --
 -- xrpc.query:at.happyproto.registry.listVersions
 --
--- A plugin's versions, most recently indexed first, whatever their state.
+-- A plugin's or template's versions, most recently indexed first, whatever
+-- their state.
 --
 -- Changelogs are served as cached and never refreshed here: a page would
 -- wait on one fetch per version, and an anonymous query has no caller to
@@ -15,7 +16,7 @@ function handle(input, ctx)
   if not our_did then return failure("NotConfigured", "the registry has no identity configured") end
 
   local did, name = input.did, input.name
-  if not is_did(did) or not is_project_name(name) or not db.get(uri_of(did, SIDECAR, name)) then
+  if not is_did(did) or not is_project_name(name) or not release.sidecar(did, name) then
     return failure("ProjectNotFound", "no project of that name is indexed for that publisher")
   end
 

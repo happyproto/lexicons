@@ -3,9 +3,10 @@
 -- job.run:registry.backfill-project
 --
 -- Stores the records of one project that its indexers skipped because they
--- arrived before its sidecar. Enqueued by
--- record.index:at.happyproto.registry.project with `{ did, name }` when a
--- sidecar is first stored, or written again after a delete.
+-- arrived before its sidecar. Enqueued by a sidecar's index script
+-- (at.happyproto.registry.project or at.happyproto.registry.template) with
+-- `{ did, name }` when a sidecar is first stored, or written again after a
+-- delete.
 --
 -- Every software.release record is indexed only while the project has a
 -- live sidecar, and a record skipped is not delivered again. Without this,

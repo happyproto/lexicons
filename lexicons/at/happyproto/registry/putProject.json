@@ -4,15 +4,14 @@
   "defs": {
     "main": {
       "type": "procedure",
-      "description": "Create or update a plugin project in the caller's repo. The first call writes the site.standard.publication, the at.happyproto.registry.project and the software.release.project, in that order, so each is indexed after what it depends on. Later calls update the publication and the at.happyproto.registry.project only; the project record itself is never changed.",
+      "description": "Create or update a plugin or template project in the caller's repo. The first call writes the site.standard.publication, the sidecar (at.happyproto.registry.project for a plugin, at.happyproto.registry.template for a template), and the software.release.project, in that order, so each is indexed after what it depends on. Later calls update the publication and the sidecar only; the project record itself is never changed, and a project never turns from one into the other.",
       "input": {
         "encoding": "application/json",
         "schema": {
           "type": "object",
           "required": [
             "name",
-            "publication",
-            "project"
+            "publication"
           ],
           "properties": {
             "name": {
@@ -27,12 +26,18 @@
             },
             "project": {
               "type": "ref",
-              "ref": "#project"
+              "ref": "#project",
+              "description": "For a plugin. Exactly one of project and template is given."
+            },
+            "template": {
+              "type": "ref",
+              "ref": "#template",
+              "description": "For a template. Exactly one of project and template is given."
             },
             "swapCid": {
               "type": "string",
               "format": "cid",
-              "description": "Update only if the caller's at.happyproto.registry.project record still has this CID, so a concurrent update is not silently overwritten."
+              "description": "Update only if the caller's sidecar record still has this CID, so a concurrent update is not silently overwritten."
             },
             "validateOnly": {
               "type": "boolean",
@@ -71,7 +76,7 @@
             "sidecar": {
               "type": "ref",
               "ref": "at.happyproto.registry.defs#ref",
-              "description": "The at.happyproto.registry.project. Absent when validateOnly was set."
+              "description": "The sidecar: the at.happyproto.registry.project, or the at.happyproto.registry.template. Absent when validateOnly was set."
             }
           }
         }
@@ -103,7 +108,7 @@
         },
         {
           "name": "InvalidSwap",
-          "description": "The caller's at.happyproto.registry.project record no longer has the CID given in swapCid."
+          "description": "The caller's sidecar record no longer has the CID given in swapCid."
         }
       ]
     },
@@ -119,7 +124,7 @@
           "minLength": 1,
           "maxGraphemes": 64,
           "maxLength": 640,
-          "description": "The plugin's display name."
+          "description": "The project's display name."
         },
         "description": {
           "type": "string",
@@ -155,6 +160,52 @@
             "auth",
             "library",
             "interpreter"
+          ]
+        },
+        "keywords": {
+          "type": "array",
+          "maxLength": 20,
+          "items": {
+            "type": "string",
+            "maxGraphemes": 32,
+            "maxLength": 320
+          }
+        },
+        "authors": {
+          "type": "array",
+          "minLength": 1,
+          "items": {
+            "type": "ref",
+            "ref": "at.happyproto.registry.project#author"
+          }
+        },
+        "security": {
+          "type": "array",
+          "minLength": 1,
+          "items": {
+            "type": "ref",
+            "ref": "at.happyproto.registry.project#contact"
+          }
+        }
+      }
+    },
+    "template": {
+      "type": "object",
+      "description": "What the registry writes to the project's at.happyproto.registry.template.",
+      "required": [
+        "authors",
+        "security"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "maxLength": 64,
+          "knownValues": [
+            "publishing",
+            "events",
+            "feeds",
+            "releases",
+            "social"
           ]
         },
         "keywords": {

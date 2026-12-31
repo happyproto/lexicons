@@ -2,10 +2,10 @@
 --
 -- job.run:registry.copy-version
 --
--- Copies the blobs of one version's plugin artifact from the publisher's PDS
--- into this instance, and makes the version available once its package and
--- manifest are held. Enqueued by record.index:software.release.version with
--- `{ did, name, version }`.
+-- Copies the blobs of one version's plugin or template artifact from the
+-- publisher's PDS into this instance, and makes the version available once
+-- its package, and a plugin's manifest, are held. Enqueued by
+-- record.index:software.release.version with `{ did, name, version }`.
 --
 -- This is a job and not part of the indexer because a record event runs under
 -- the instruction budget and a 16 MiB package would spend it, and because a
@@ -24,14 +24,23 @@ local log = require("internal.logging")
 local db = require("happyview.db")
 local record = require("happyview.record")
 
---- Every blob of the artifact as `{kind, blob, types, max}`, in a
---- fixed order. The package and the manifest are the release; the images
---- only present it, so one failing never keeps a working plugin unlisted.
-local function blobs_of(a)
-  local out = {
-    { kind = "package", blob = a.package, types = { ["application/wasm"] = true }, max = MAX_PACKAGE },
-    { kind = "manifest", blob = a.manifest, types = { ["application/json"] = true }, max = MAX_MANIFEST },
-  }
+--- Every blob of the artifact as `{kind, blob, types, max, required}`, in a
+--- fixed order. A plugin's package and manifest, or a template's package,
+--- are the release; the images only present it, so one failing never keeps
+--- a working release unlisted.
+local function blobs_of(a, project_kind)
+  local out
+  if project_kind == "template" then
+    out = {
+      { kind = "package", blob = a.package, types = { ["application/gzip"] = true },
+        max = release.MAX_TEMPLATE_PACKAGE, required = true },
+    }
+  else
+    out = {
+      { kind = "package", blob = a.package, types = { ["application/wasm"] = true }, max = MAX_PACKAGE, required = true },
+      { kind = "manifest", blob = a.manifest, types = { ["application/json"] = true }, max = MAX_MANIFEST, required = true },
+    }
+  end
   if type(a.banner) == "table" then
     out[#out + 1] = { kind = "banner", blob = a.banner.image, types = IMAGE_TYPES, max = MAX_IMAGE }
   end
@@ -72,14 +81,16 @@ function handle(input, ctx)
   if not manifest or manifest.cid ~= pinned then
     error("the manifest " .. tostring(state.manifestUri) .. " is not stored at the CID the version pinned")
   end
-  local artifact, problem = manifest_artifact(manifest.record)
+  local _, project_kind = release.sidecar(did, name)
+  local artifact, problem = manifest_artifact(manifest.record, release.artifact_type(project_kind))
   if not artifact then
-    error("the manifest of " .. rkey .. " has no plugin artifact: " .. problem)
+    error("the manifest of " .. rkey .. " has no artifact: " .. problem)
   end
 
+  local blobs = blobs_of(artifact, project_kind)
   local previous = type(state.held) == "table" and state.held or {}
   local copied, failed = {}, {}
-  for _, item in ipairs(blobs_of(artifact)) do
+  for _, item in ipairs(blobs) do
     local held = previous[item.kind]
     -- Held only counts for the CID declared now: an entry for any other CID
     -- is not these bytes.
@@ -116,16 +127,20 @@ function handle(input, ctx)
   current.held = held
   current.failed = next(failures) and failures or nil
 
+  local complete, fatal = true, {}
+  for _, item in ipairs(blobs) do
+    if item.required then
+      complete = complete and held[item.kind] ~= nil
+      if failed[item.kind] then fatal[#fatal + 1] = item.kind .. ": " .. failed[item.kind] end
+    end
+  end
   -- A version deleted at its source stays so, and `suspect` is the
   -- indexer's alone, never touched here.
-  if held.package and held.manifest and current.availability ~= "deletedAtSource" then
+  if complete and current.availability ~= "deletedAtSource" then
     current.availability = "available"
   end
   record.save_local(VERSION_STATE, rkey, current, our_did)
 
-  local fatal = {}
-  if failed.package then fatal[#fatal + 1] = "package: " .. failed.package end
-  if failed.manifest then fatal[#fatal + 1] = "manifest: " .. failed.manifest end
   -- A version deleted at its source is copied only when an operator asks
   -- (retryVersion): whatever its PDS still answers for is kept above, so
   -- installs can keep reloading it by CID, and it is never made available.

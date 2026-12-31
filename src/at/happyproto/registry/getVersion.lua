@@ -2,9 +2,9 @@
 --
 -- xrpc.query:at.happyproto.registry.getVersion
 --
--- One version of a plugin, whatever its lifecycle state or availability: a
--- version already installed must stay resolvable by its exact version after
--- it is retired or deleted at its source.
+-- One version of a plugin or template, whatever its lifecycle state or
+-- availability: a version already installed must stay resolvable by its
+-- exact version after it is retired or deleted at its source.
 
 function handle(input, ctx)
   local our_did = happyproto_did(ctx)

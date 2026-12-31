@@ -4,8 +4,9 @@
 --
 -- Caches a project's site.standard.publication (its display name,
 -- description, link and icon) on the project's PROJECT_STATE row. Enqueued
--- by record.index:at.happyproto.registry.project with `{ did, name, uri, cid }`
--- whenever a sidecar is stored.
+-- by a sidecar's index script (at.happyproto.registry.project or
+-- at.happyproto.registry.template) with `{ did, name, uri, cid }` whenever a
+-- sidecar is stored.
 --
 -- The registry does not index site.standard records, so this is the only
 -- copy it has. The sidecar pins the publication by CID, and only that exact

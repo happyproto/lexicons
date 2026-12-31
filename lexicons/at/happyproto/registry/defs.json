@@ -13,7 +13,7 @@
     },
     "sidecarRef": {
       "type": "object",
-      "description": "The project's at.happyproto.registry.project record.",
+      "description": "The project's sidecar: its at.happyproto.registry.project record for a plugin, or its at.happyproto.registry.template record for a template.",
       "required": ["uri"],
       "properties": {
         "uri": { "type": "string", "format": "at-uri" },
@@ -22,14 +22,14 @@
     },
     "projectView": {
       "type": "object",
-      "description": "An indexed plugin: its software.release.project with the registry's view of everything around it.",
+      "description": "An indexed plugin or template: its software.release.project with the registry's view of everything around it.",
       "required": [
         "uri",
         "did",
         "name",
+        "type",
         "sidecar",
         "publication",
-        "pluginType",
         "keywords",
         "authors",
         "security",
@@ -57,9 +57,19 @@
         },
         "sidecar": { "type": "ref", "ref": "#sidecarRef" },
         "publication": { "type": "ref", "ref": "#publicationView" },
+        "type": {
+          "type": "string",
+          "knownValues": ["plugin", "template"],
+          "description": "Which sidecar the project has, and so which artifact its versions carry."
+        },
         "pluginType": {
           "type": "string",
-          "knownValues": ["auth", "library", "interpreter"]
+          "knownValues": ["auth", "library", "interpreter"],
+          "description": "Set for a plugin."
+        },
+        "kind": {
+          "type": "string",
+          "description": "What a template is for, such as `publishing`, when its sidecar says."
         },
         "keywords": {
           "type": "array",
@@ -92,7 +102,7 @@
     },
     "versionView": {
       "type": "object",
-      "description": "An indexed version of a plugin, with the artifact its manifest carries.",
+      "description": "An indexed version of a plugin or template, with the artifact its manifest carries.",
       "required": [
         "uri",
         "cid",
@@ -122,15 +132,15 @@
           "description": "The software.release.manifest the version points at."
         },
         "artifact": {
-          "type": "ref",
-          "ref": "at.happyproto.plugin.v1",
-          "description": "The plugin artifact from the manifest, as published."
+          "type": "union",
+          "refs": ["at.happyproto.plugin.v1", "at.happyproto.template.v1"],
+          "description": "The plugin or template artifact from the manifest, as published, with its `$type`."
         },
         "changelog": { "type": "ref", "ref": "#changelogView" },
         "availability": {
           "type": "string",
           "knownValues": ["pending", "available", "deletedAtSource"],
-          "description": "`available` means the registry holds the package and manifest bytes and serves them from getArtifact. `pending` means it has not copied them yet. `deletedAtSource` means the publisher deleted the version; the registry keeps serving what it already holds."
+          "description": "`available` means the registry holds the package bytes, and for a plugin the manifest bytes, and serves them from getArtifact. `pending` means it has not copied them yet. `deletedAtSource` means the publisher deleted the version; the registry keeps serving what it already holds."
         },
         "suspect": {
           "type": "boolean",
@@ -174,7 +184,7 @@
       "properties": {
         "uri": { "type": "string", "format": "at-uri" },
         "cid": { "type": "string", "format": "cid" },
-        "name": { "type": "string", "description": "The plugin's display name." },
+        "name": { "type": "string", "description": "The project's display name." },
         "description": { "type": "string" },
         "url": { "type": "string", "format": "uri" },
         "icon": {

@@ -2,8 +2,8 @@
 --
 -- xrpc.query:at.happyproto.registry.getProject
 --
--- One plugin, by publisher and name. Anonymous: any instance resolves a
--- plugin without an account here.
+-- One plugin or template, by publisher and name. Anonymous: any instance
+-- resolves one without an account here.
 
 function handle(input, ctx)
   local our_did = happyproto_did(ctx)

@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "procedure",
-      "description": "Publish a version of a plugin to the caller's repo. Writes a software.release.manifest carrying the artifact, the changelog as a site.standard.document when one is given, the software.release.version, and the channel named by track, moved to the new version, in that order. A record is written only once everything it points at exists, so a failure part-way leaves no dangling reference. Calling again with the same input after such a failure finishes the release rather than refusing it.",
+      "description": "Publish a version of a plugin or template to the caller's repo. Writes a software.release.manifest carrying the artifact, the changelog as a site.standard.document when one is given, the software.release.version, and the channel named by track, moved to the new version, in that order. A record is written only once everything it points at exists, so a failure part-way leaves no dangling reference. Calling again with the same input after such a failure finishes the release rather than refusing it.",
       "input": {
         "encoding": "application/json",
         "schema": {
@@ -12,8 +12,7 @@
           "required": [
             "name",
             "version",
-            "track",
-            "artifact"
+            "track"
           ],
           "properties": {
             "name": {
@@ -40,7 +39,12 @@
             "artifact": {
               "type": "ref",
               "ref": "at.happyproto.plugin.v1",
-              "description": "The plugin. Every blob it references must already be uploaded to the caller's repo."
+              "description": "The plugin, for a plugin project. Every blob it references must already be uploaded to the caller's repo. Exactly one of artifact and template is given."
+            },
+            "template": {
+              "type": "ref",
+              "ref": "at.happyproto.template.v1",
+              "description": "The template, for a template project. Every blob it references must already be uploaded to the caller's repo. Exactly one of artifact and template is given."
             },
             "changelog": {
               "type": "string",
@@ -122,7 +126,7 @@
         },
         {
           "name": "ProjectMissing",
-          "description": "The caller has no project of that name, or the registry has not indexed its at.happyproto.registry.project record. Call putProject first."
+          "description": "The caller has no project of that name, or the registry has not indexed its sidecar record. Call putProject first."
         },
         {
           "name": "VersionExists",

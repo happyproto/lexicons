@@ -53,7 +53,7 @@ function handle(input, ctx)
   if not live_sidecar(our_did, caller, name) or not db.get(uri_of(caller, PROJECT, name)) then
     return failure(
       "ProjectMissing",
-      "no plugin project of that name is indexed for you; call putProject first"
+      "no project of that name is indexed for you; call putProject first"
     )
   end
 

@@ -481,6 +481,65 @@ const PUBLICATION_INPUT = `{ did = "${DID}", name = "probe", uri = "${PUBLICATIO
 const fetchPublication = (setup = "") =>
   job(PUBLICATION, PUBLICATION_INPUT, { setup: servePublication(publicationRecord()) + "\n" + setup, read: PROJECT_STATE_URI });
 
+describe("registry.copy-version for a template", () => {
+  // The project's sidecar is a template's, and its manifest carries a
+  // template artifact: a gzip package and a screenshot, and no manifest blob.
+  const TEMPLATE = `
+__indexed["${SIDECAR_URI}"] = nil
+put("${at(DID, "at.happyproto.registry.template", "probe")}", "bafytemplate", {
+  ["$type"] = "at.happyproto.registry.template",
+  project = "${at(DID, "software.release.project", "probe")}",
+  publication = { uri = "${PUBLICATION_URI}", cid = "bafypub" },
+  authors = { { name = "Trezy" } },
+  security = { { email = "security@example.com" } },
+})
+__indexed["${MANIFEST_URI}"].record.artifacts = { {
+  ["$type"] = "at.happyproto.template.v1",
+  package = ${blob(CIDS.package, "application/gzip", 4)},
+  screenshots = { { image = ${blob(CIDS.shot, "image/webp", 4)}, width = 1280, height = 720 } },
+  templateId = "probe",
+  happyview = ">=3.0.0",
+  license = "MIT",
+  sections = { description = "A blog." },
+} }`;
+  const copyTemplate = (setup = "") => copy(TEMPLATE + "\n" + setup);
+
+  it("copies the package and screenshots, and makes the version available without a manifest blob", () => {
+    const r = copyTemplate();
+    expect(r.ok).toBe(true);
+    expect(r.state.availability).toBe("available");
+    expect(r.state.held).toEqual({
+      package: { cid: CIDS.package, mimeType: "application/gzip", size: 4 },
+      "screenshot.1": { cid: CIDS.shot, mimeType: "image/webp", size: 4 },
+    });
+    expect(gets(r.calls).sort()).toEqual([CIDS.package, CIDS.shot].map(blobUrl).sort());
+  });
+
+  it("keeps the version pending and raises when the package hashes to another CID", () => {
+    const r = copyTemplate(serve(CIDS.package, `{ status = 200, body = "not the package" }`));
+    expect(r.ok).toBe(false);
+    expect(r.error).toContain("package");
+    expect(r.state.availability).toBe("pending");
+  });
+
+  it("refuses a package larger than 5 MiB by its real length", () => {
+    const r = copyTemplate(
+      serve(CIDS.package, `{ status = 200, body = string.rep("a", 5242881) }`) +
+        `\n__hash[string.rep("a", 5242881)] = "${CIDS.package}"`,
+    );
+    expect(r.ok).toBe(false);
+    expect(r.state.availability).toBe("pending");
+    expect(r.state.failed.package).toContain("larger than 5242880");
+  });
+
+  it("copies nothing from a plugin artifact in a template project's manifest", () => {
+    const r = copy(TEMPLATE.replace(`__indexed["${MANIFEST_URI}"].record.artifacts`, "local __unused"));
+    expect(r.ok).toBe(false);
+    expect(r.error).toContain("carries no at.happyproto.template.v1");
+    expect(gets(r.calls)).toEqual([]);
+  });
+});
+
 describe("registry.fetch-publication", () => {
   it("raises without HAPPYPROTO_DID", () => {
     const r = job(PUBLICATION, PUBLICATION_INPUT, { ctx: "{ env = {} }", read: PROJECT_STATE_URI });
