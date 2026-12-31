@@ -15,6 +15,7 @@ import { generated, it } from "./procedure";
 
 const SEARCH = await generated("src/at/happyproto/registry/searchProjects.lua");
 const GET_PROJECT = await generated("src/at/happyproto/registry/getProject.lua");
+const BACKFILL_STATE = await generated("src/at/happyproto/registry/backfillProjectState.lua");
 const LIST_VERSIONS = await generated("src/at/happyproto/registry/listVersions.lua");
 const GET_VERSION = await generated("src/at/happyproto/registry/getVersion.lua");
 const RESOLVE = await generated("src/at/happyproto/registry/resolveChannel.lua");
@@ -110,6 +111,7 @@ put("${SIDECAR_URI}", "bafysidecar", {
 })
 put("${PROJECT_STATE_URI}", nil, {
   did = "${DID}", name = "probe", fetchedAt = "2026-10-23T00:00:00Z",
+  type = "plugin", pluginType = "interpreter",
   publication = {
     uri = "${PUBLICATION_URI}", cid = "bafypub", name = "Probe", description = "Pokes at things.",
     url = "https://happyproto.at/plugins/${DID}/probe", icon = "${CIDS.icon}", iconMimeType = "image/png",
@@ -179,6 +181,9 @@ put("${at(DID, "at.happyproto.registry.project", "old")}", "bafyoldsidecar", {
   pluginType = "library",
   authors = { { name = "Trezy" } },
   security = { { email = "security@example.com" } },
+})
+put("${at(HP, "at.happyproto.registry.projectState", `${DID}:old`)}", nil, {
+  did = "${DID}", name = "old", type = "plugin", pluginType = "library",
 })
 put("${at(DID, "software.release.status", "3kstatus3")}", "bafystatus3", {
   subject = "${OLD_PROJECT_URI}", status = "endOfLife",
@@ -577,7 +582,7 @@ describe("searchProjects", () => {
     expect(byName.out.projects.map((p: any) => p.name)).toEqual(["old"]);
   });
 
-  it("keeps reading past projects of another type, so they never crowd a q search's page", () => {
+  it("filters a q search by type in its query, so other types never crowd its page", () => {
     // Four templates whose names and display names match q, all indexed
     // before probe's rows.
     const templates = [1, 2, 3, 4]
@@ -593,7 +598,7 @@ __put("${at(DID, "at.happyproto.registry.template", name)}", "bafyts", {
   authors = { { name = "Trezy" } }, security = { { email = "s@example.com" } },
 }, "${indexedAt}")
 __put("${at(HP, "at.happyproto.registry.projectState", `${DID}:${name}`)}", nil, {
-  did = "${DID}", name = "${name}", publication = { name = "Probe template ${i}" } }, "${indexedAt}")`;
+  did = "${DID}", name = "${name}", type = "template", publication = { name = "Probe template ${i}" } }, "${indexedAt}")`;
       })
       .join("\n");
     const plugins = query(SEARCH, `{ q = "probe", limit = 2 }`, { setup: templates }).out;
@@ -619,7 +624,7 @@ __put("${at(EVE, "at.happyproto.registry.template", name)}", "bafyes", {
   authors = { { name = "Eve" } }, security = { { email = "e@example.com" } },
 }, "${indexedAt}")
 __put("${at(HP, "at.happyproto.registry.projectState", `${EVE}:${name}`)}", nil, {
-  did = "${EVE}", name = "${name}", publication = { name = "Probe ${i}" } }, "${indexedAt}")`;
+  did = "${EVE}", name = "${name}", type = "template", publication = { name = "Probe ${i}" } }, "${indexedAt}")`;
       })
       .join("\n");
     const resolved = (calls: any[]) => calls.filter((c) => c.fn === "resolve_identity").map((c) => c.actor);
@@ -673,7 +678,7 @@ __put("${at(HP, "at.happyproto.registry.projectState", `${EVE}:${name}`)}", nil,
     // names match "100_ Probe" but not "100% Probe".
     const fuzz = [1, 2, 3, 4, 5]
       .map((i) => `__put("${at(HP, "at.happyproto.registry.projectState", `${DID}:fuzz${i}`)}", nil, {
-  did = "${DID}", name = "fuzz${i}", publication = { name = "100x Probe" } }, "2026-01-01T00:00:0${i}Z")`)
+  did = "${DID}", name = "fuzz${i}", type = "plugin", publication = { name = "100x Probe" } }, "2026-01-01T00:00:0${i}Z")`)
       .join("\n");
     const named = `__indexed["${PROJECT_STATE_URI}"].record.publication.name = "100% Probe"`;
     const { out, calls } = query(SEARCH, `{ q = "100% Probe", limit = 1 }`, { setup: fuzz + "\n" + named });
@@ -1139,6 +1144,9 @@ __put("${at(DID, "at.happyproto.registry.template", "blog")}", "bafyblogsidecar"
   authors = { { name = "Trezy" } },
   security = { { email = "security@example.com" } },
 })
+__put("${at(HP, "at.happyproto.registry.projectState", `${DID}:blog`)}", nil, {
+  did = "${DID}", name = "blog", type = "template", kind = "publishing",
+})
 __put("${BLOG_MANIFEST}", "bafyblogmanifest", {
   ["$type"] = "software.release.manifest", project = "${BLOG_PROJECT}",
   artifacts = { {
@@ -1269,4 +1277,51 @@ describe("answers validate against the query lexicons", () => {
       expect(() => lexicons.assertValidXrpcOutput(nsid, jsonToLex(realCids(out)))).not.toThrow();
     });
   }
+});
+
+describe("backfillProjectState", () => {
+  const HP_CTX = `{ env = { HAPPYPROTO_DID = "${HP}" }, caller_did = "${HP}" }`;
+  // State rows written before the indexers kept a project's type.
+  const UNSTAMPED = `
+for _, uri in ipairs({ "${PROJECT_STATE_URI}", "${at(HP, "at.happyproto.registry.projectState", `${DID}:old`)}" }) do
+  local r = __indexed[uri].record
+  r.type, r.pluginType = nil, nil
+end`;
+  const stateWrites = (calls: any[]) =>
+    calls.filter((c) => c.fn === "save_local" && c.collection === "at.happyproto.registry.projectState");
+
+  it("is only for the registry's own account", () => {
+    const r = query(BACKFILL_STATE, `{ dryRun = false }`, {
+      ctx: `{ env = { HAPPYPROTO_DID = "${HP}" }, caller_did = "${EVE}" }`,
+      setup: UNSTAMPED,
+    });
+    expect(r.out.error).toBe("Forbidden");
+    expect(stateWrites(r.calls)).toEqual([]);
+  });
+
+  it("counts by default and writes nothing", () => {
+    const r = query(BACKFILL_STATE, `{}`, { ctx: HP_CTX, setup: UNSTAMPED + "\n" + BLOG });
+    expect(r.out).toEqual({ dryRun: true, sidecars: 3, written: 2, truncated: false });
+    expect(stateWrites(r.calls)).toEqual([]);
+  });
+
+  it("writes each project's type, so a q search finds it, and a second call writes nothing", () => {
+    const setup = UNSTAMPED + "\n" + BLOG;
+    expect(query(SEARCH, `{ q = "probe" }`, { setup }).out.projects).toEqual({});
+    const r = query(BACKFILL_STATE, `{ dryRun = false }`, { ctx: HP_CTX, setup });
+    expect(r.out.written).toBe(2);
+    expect(stateWrites(r.calls).map((c) => [c.rkey, c.body.type, c.body.pluginType])).toEqual(
+      expect.arrayContaining([
+        [`${DID}:probe`, "plugin", "interpreter"],
+        [`${DID}:old`, "plugin", "library"],
+      ]),
+    );
+    const after = setup + `
+local r = __indexed["${PROJECT_STATE_URI}"].record
+r.type, r.pluginType = "plugin", "interpreter"
+local o = __indexed["${at(HP, "at.happyproto.registry.projectState", `${DID}:old`)}"].record
+o.type, o.pluginType = "plugin", "library"`;
+    expect(query(SEARCH, `{ q = "probe" }`, { setup: after }).out.projects.map((p: any) => p.name)).toEqual(["probe"]);
+    expect(query(BACKFILL_STATE, `{ dryRun = false }`, { ctx: HP_CTX, setup: after }).out.written).toBe(0);
+  });
 });

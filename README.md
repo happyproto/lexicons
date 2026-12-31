@@ -233,6 +233,7 @@ release the registry would skip is refused before it is written.
 | `publishRelease` | the manifest carrying `artifact` for a plugin or `template` for a template, the changelog document, the version, and the channel `track` names. Called again after a failure part-way, it reuses what was written and finishes (`resumed`) |
 | `promoteRelease` | a new version on an existing version's manifest, and optionally moves a channel to it |
 | `putStatus` | a status about one of the caller's versions or their project |
+| `backfillProjectState` | `HAPPYPROTO_DID` only: writes each project's `type`, `pluginType`, and `kind` onto its `projectState` row, for projects indexed before the indexers wrote them. Reads every stored sidecar, writes only rows whose values change, and can be called again. `dryRun`, the default, writes nothing |
 | `repairReleaseRecords` | `HAPPYPROTO_DID` only: gives each of its own channel records without a `name` one, copied from `channel`, and counts any other required field its records lack. `dryRun`, the default, writes nothing |
 | `retryVersion` | nothing: `HAPPYPROTO_DID` only, it queues the blob copy again; for a version deleted at its source the copy keeps any blob still fetchable but never makes it `available` |
 
@@ -261,9 +262,11 @@ What the registry derives is written with `save_local` under `HAPPYPROTO_DID`
 in collections that are deliberately not registered as lexicons, so nobody can
 publish rows into them: `at.happyproto.registry.versionState` (`<did>:<name>:<version>`:
 availability, `suspect`, the held blobs), `at.happyproto.registry.projectState`
-(`<did>:<name>`: the cached publication, and marks for a deleted sidecar, a
-rewritten or deleted manifest, or a deleted channel, which stops resolving
-until it is written again) and `at.happyproto.registry.changelogCache`
+(`<did>:<name>`: the cached publication; the project's `type`, `pluginType`,
+and template `kind`, set only while both its sidecar and its project are
+stored, which `searchProjects` filters `q` matches on in its query; and marks
+for a deleted sidecar, a rewritten or deleted manifest, or a deleted channel,
+which stops resolving until it is written again) and `at.happyproto.registry.changelogCache`
 (`<did>:<name>:<version>`).
 
 ### Vendored lexicons

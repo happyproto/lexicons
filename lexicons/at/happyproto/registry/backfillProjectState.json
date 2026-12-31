@@ -1,0 +1,62 @@
+{
+  "lexicon": 1,
+  "id": "at.happyproto.registry.backfillProjectState",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Write each project's type, plugin type, and template kind onto the registry's state rows, which searchProjects filters on, for projects indexed before the indexers wrote them. Reads every stored plugin and template sidecar. Only the registry's own account may call this. A dry run, the default, writes nothing and answers the same counts. A call can be made again: a row that already holds the right values is left alone.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "dryRun": {
+              "type": "boolean",
+              "default": true,
+              "description": "Count what would change without writing. Pass false to write."
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": ["dryRun", "sidecars", "written", "truncated"],
+          "properties": {
+            "dryRun": {
+              "type": "boolean",
+              "description": "Whether this call wrote nothing."
+            },
+            "sidecars": {
+              "type": "integer",
+              "description": "How many stored sidecars were read."
+            },
+            "written": {
+              "type": "integer",
+              "description": "State rows whose values were written, or would be on a dry run."
+            },
+            "truncated": {
+              "type": "boolean",
+              "description": "Whether a sidecar collection had more rows than one call reads. Calling again continues with what is left unwritten."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "AuthRequired",
+          "description": "The caller's identity could not be determined."
+        },
+        {
+          "name": "NotConfigured",
+          "description": "The registry has no identity configured. An operator problem, not a caller's."
+        },
+        {
+          "name": "Forbidden",
+          "description": "Only the registry's own account may backfill its state rows."
+        }
+      ]
+    }
+  }
+}

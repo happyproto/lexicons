@@ -52,5 +52,6 @@ function handle(input, ctx)
       return nil
     end
   end
+  release.stamp_state(our_did, did, name, { project = true })
   return true
 end
