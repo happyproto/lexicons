@@ -31,6 +31,7 @@ local function collection(c)
   return {
     nsid = c.nsid,
     records = number_or_nil(c.records),
+    repos = number_or_nil(c.repos),
     subscribers = number_or_nil(c.subscribers),
     crawl = text_or_nil(c.crawl),
     configured = flag(c.configured),

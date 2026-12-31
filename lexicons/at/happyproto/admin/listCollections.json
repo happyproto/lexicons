@@ -118,6 +118,10 @@
         "records": {
           "type": "integer"
         },
+        "repos": {
+          "type": "integer",
+          "description": "Accounts with records in it. Absent until the network store has counted them."
+        },
         "subscribers": {
           "type": "integer",
           "description": "Projects indexing it."
