@@ -95,6 +95,7 @@ local function billing(b)
     pendingPlan = pending,
     hold = hold,
     unsubscribedAt = text_or_nil(b.unsubscribed_at),
+    unsubscribedReason = text_or_nil(b.unsubscribed_reason),
     discounted = b.discounted == true,
   }
 end
@@ -202,6 +203,7 @@ function handle(input, ctx)
         emailConfirmed = flag(payer.email_confirmed),
         billingModel = text_or_nil(payer.billing_model),
         suspended = payer.suspended == true,
+        billingHoldReason = text_or_nil(payer.billing_hold_reason),
       },
       usage = usage(t.usage),
       records = recs,

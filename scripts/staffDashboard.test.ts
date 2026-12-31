@@ -485,6 +485,15 @@ describe("staff dashboard scripts", () => {
     }
   });
 
+  it("getInstance names the payer's billing hold and an unsubscribed reason", () => {
+    const tenant = { ...TENANT, payer: { ...TENANT.payer, billing_hold_reason: "payment_failed" }, billing: { ...TENANT.billing, unsubscribed_at: "2026-12-30T00:00:00Z", unsubscribed_reason: "move_unbilled" } };
+    const { out } = run("getInstance", { instance: "team-app" }, { "/v1/admin/tenants/team-app": { body: { tenant } } });
+    valid("getInstance", out);
+    expect(out.instance.payer.billingHoldReason).toBe("payment_failed");
+    expect(out.instance.billing.unsubscribedReason).toBe("move_unbilled");
+    expect(run("getInstance", { instance: "team-app" }, { "/v1/admin/tenants/team-app": { body: { tenant: TENANT } } }).out.instance.payer.billingHoldReason).toBeUndefined();
+  });
+
   it("getInstance leaves out a usage hour it doesn't have", () => {
     const tenant = { ...TENANT, usage: { latest: null, gaps_7d: 0, xrpc_24h: null }, records: null, billing: null };
     const { out } = run("getInstance", { instance: "team-app" }, { "/v1/admin/tenants/team-app": { body: { tenant } } });

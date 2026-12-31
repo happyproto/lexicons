@@ -274,6 +274,10 @@
             },
             "suspended": {
               "type": "boolean"
+            },
+            "billingHoldReason": {
+              "type": "string",
+              "description": "The payer account's own billing hold, which stops an owner starting any of its projects."
             }
           }
         },
@@ -591,6 +595,10 @@
         "unsubscribedAt": {
           "type": "string",
           "format": "datetime"
+        },
+        "unsubscribedReason": {
+          "type": "string",
+          "description": "Why an unsubscribed project with no subscription of its own can't be started by its owner."
         },
         "discounted": {
           "type": "boolean"
