@@ -49,11 +49,16 @@ end
 -- Local input checks, run before anything calls out. Each answers a plain
 -- boolean and never raises on a non-string.
 
-local UUID = "^" .. string.rep("%x", 8) .. "%-" .. string.rep("%x", 4) .. "%-"
-  .. string.rep("%x", 4) .. "%-" .. string.rep("%x", 4) .. "%-" .. string.rep("%x", 12) .. "$"
+-- The pattern lives in a do block: a chunk holding the whole prelude is near
+-- Lua's 200 locals.
+local is_uuid
+do
+  local UUID = "^" .. string.rep("%x", 8) .. "%-" .. string.rep("%x", 4) .. "%-"
+    .. string.rep("%x", 4) .. "%-" .. string.rep("%x", 4) .. "%-" .. string.rep("%x", 12) .. "$"
 
-local function is_uuid(s)
-  return type(s) == "string" and s:match(UUID) ~= nil
+  function is_uuid(s)
+    return type(s) == "string" and s:match(UUID) ~= nil
+  end
 end
 
 --- atproto DID syntax: `did:<lowercase method>:<identifier>`, at most 2048
@@ -2079,6 +2084,59 @@ local function admin_encryption_key(k)
     canRotate = k.can_rotate == true,
     blockedBy = type(k.blocked_by) == "string" and k.blocked_by or nil,
   }
+end
+-- @endblock
+
+-- @block staffops
+-- Staff actions on any project, through the provisioner's own tenant routes,
+-- which let staff act on any tenant. The customer server.* scripts check the
+-- caller's own standing first, so staff need these. Each script gates on
+-- admin itself before calling staffops.call.
+
+local staffops = {}
+
+--- Codes the tenant and move routes chose to say to staff, passed through
+--- with their message.
+staffops.ERRORS = {
+  NotFailed = true,
+  NotLive = true,
+  UpgradeUnavailable = true,
+  NotMovable = true,
+  SameHost = true,
+  HostNotActive = true,
+  TooLarge = true,
+  APointedDomain = true,
+  NoRoom = true,
+  MaintenanceWindow = true,
+  AgentUnreachable = true,
+  AgentTooOld = true,
+  AgentVersionMismatch = true,
+}
+
+--- POST /v1/tenants/:id/`action` with `body` for staff: `{operation}` and the
+--- whole decoded reply, or nil and a failure table. `input.id` and
+--- `input.idempotencyKey` are checked here.
+function staffops.call(ctx, input, action, body)
+  if not is_uuid(input.idempotencyKey) then
+    return nil, failure("InvalidRequest", "idempotencyKey must be a UUID.")
+  end
+  if not is_uuid(input.id) then
+    return nil, failure("InvalidRequest", "id must be a UUID.")
+  end
+  -- Safe in the path: is_uuid admits only hex digits and hyphens.
+  local status, decoded = provisioner(ctx, "POST", "/v1/tenants/" .. input.id .. "/" .. action, body,
+    input.idempotencyKey)
+  local operation = status == 202 and type(decoded) == "table" and public_operation(decoded.operation) or nil
+  if operation then
+    return { operation = operation }, decoded
+  end
+  if type(status) == "number" and status >= 400 and type(decoded) == "table"
+    and staffops.ERRORS[decoded.error] then
+    local message = type(decoded.message) == "string" and decoded.message ~= ""
+      and decoded.message or "The provisioner refused the request."
+    return nil, failure(decoded.error, message)
+  end
+  return nil, billing.failure(status, decoded)
 end
 -- @endblock
 

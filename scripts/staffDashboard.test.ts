@@ -1,9 +1,10 @@
 /**
  * The staff dashboard's reads, executed: admin.getOverview, getStoreStatus,
  * search, listAccounts, listOrgs, getCustomer, getOrg, getInstance, listCollections,
- * getCollection and getFleet's new fields. Each runs under Lua against the
- * provisioner's shapes, and every full answer is checked against its
- * lexicon.
+ * getCollection and getFleet's new fields, and the staff actions on a project
+ * (stop, start, retry, upgrade, move, and following an operation). Each runs
+ * under Lua against the provisioner's shapes, and every full answer is checked
+ * against its lexicon.
  */
 import { jsonToLex, Lexicons } from "@atproto/lexicon";
 import { describe, expect, test } from "bun:test";
@@ -29,6 +30,12 @@ const NAMES = [
   "listCollections",
   "getCollection",
   "getFleet",
+  "stopInstance",
+  "startInstance",
+  "retryInstance",
+  "upgradeInstance",
+  "moveInstance",
+  "getOperation",
 ] as const;
 type Name = (typeof NAMES)[number];
 
@@ -70,7 +77,7 @@ function lit(v: unknown): string {
 type Replies = Record<string, { status?: number; body: unknown }>;
 
 /** Runs `name` with `input`; the provisioner answers each path from `replies`. */
-function run(name: Name, input: unknown, replies: Replies, staff = true): { out: any; urls: string[] } {
+function run(name: Name, input: unknown, replies: Replies, staff = true): { out: any; urls: string[]; sent: { fn: string; url: string; body?: unknown }[] } {
   if (!lua) throw new Error("no lua on PATH; set ALLOW_SKIP_LUA=1 to skip deliberately");
   const setup = Object.entries(replies).map(
     ([path, r]) => `__decoded[${JSON.stringify(BASE + path)}] = ${lit(r.body)}\n__status[${JSON.stringify(BASE + path)}] = ${r.status ?? 200}`,
@@ -92,7 +99,12 @@ function run(name: Name, input: unknown, replies: Replies, staff = true): { out:
   if (result.exitCode !== 0) throw new Error(new TextDecoder().decode(result.stderr));
   const parsed = JSON.parse(new TextDecoder().decode(result.stdout));
   const calls = Array.isArray(parsed.calls) ? parsed.calls : [];
-  return { out: parsed.out, urls: calls.filter((c: any) => c.fn !== "access").map((c: any) => c.url) };
+  const http = calls.filter((c: any) => c.fn !== "access");
+  return {
+    out: parsed.out,
+    urls: http.map((c: any) => c.url),
+    sent: http.map((c: any) => ({ fn: c.fn, url: c.url, body: c.opts?.body === undefined ? undefined : JSON.parse(c.opts.body) })),
+  };
 }
 
 function valid(name: Name, out: unknown) {
@@ -100,6 +112,10 @@ function valid(name: Name, out: unknown) {
 }
 
 const ID = "a0000000-0000-4000-8000-000000000001";
+const KEY = "b0000000-0000-4000-8000-000000000001";
+const HOST = "c0000000-0000-4000-8000-000000000001";
+const OP = "d0000000-0000-4000-8000-000000000001";
+const OPERATION = { id: OP, tenant_id: ID, kind: "stop", status: "pending", steps: [], requested_by: "did:plc:staff" };
 const ORG = "did:plc:orgteam";
 
 const OVERVIEW = {
@@ -299,6 +315,12 @@ describe("staff dashboard scripts", () => {
       listCollections: {},
       getCollection: { nsid: "app.example.post" },
       getFleet: {},
+      stopInstance: { id: ID, idempotencyKey: KEY },
+      startInstance: { id: ID, idempotencyKey: KEY },
+      retryInstance: { id: ID, idempotencyKey: KEY },
+      upgradeInstance: { id: ID, version: "3.0.0", idempotencyKey: KEY },
+      moveInstance: { id: ID, hostId: HOST, idempotencyKey: KEY },
+      getOperation: { id: OP },
     };
     for (const name of NAMES) {
       const { out, urls } = run(name, inputs[name], {}, false);
@@ -450,6 +472,10 @@ describe("staff dashboard scripts", () => {
     expect(out.instance.versionLabel).toBe("3.0.0-alpha.59");
     expect(out.instance.servedPlan).toBeUndefined();
     expect(out.instance.storage).toEqual({ uncapped: false });
+    expect(out.instance.availableVersion).toBeUndefined();
+    const offered = run("getInstance", { instance: "team-app" }, { "/v1/admin/tenants/team-app": { body: { tenant: { ...TENANT, available_version: { version: "3.0.0", label: "Three", released_at: "2026-12-30T00:00:00Z" } } } } }).out;
+    valid("getInstance", offered);
+    expect(offered.instance.availableVersion).toEqual({ version: "3.0.0", label: "Three", releasedAt: "2026-12-30T00:00:00Z" });
 
     expect(run("getInstance", { instance: ID }, { [`/v1/admin/tenants/${ID}`]: { body: { tenant: TENANT } } }).out.instance.id).toBe(ID);
     for (const instance of ["../hosts", "Team App", ""]) {
@@ -517,5 +543,67 @@ describe("staff dashboard scripts", () => {
     expect(out.tenants[0].recordsMonth).toEqual({ live: 10, backfill: 5 });
     expect(out.tenants[1].recordsMonth).toBeUndefined();
     expect(out.tenants[1].billing).toBeUndefined();
+  });
+  it("stop, start and retry post to the tenant's own route and answer its operation", () => {
+    for (const [name, action] of [["stopInstance", "stop"], ["startInstance", "start"], ["retryInstance", "retry"]] as const) {
+      const path = `/v1/tenants/${ID}/${action}`;
+      const { out, sent } = run(name, { id: ID, idempotencyKey: KEY }, { [path]: { status: 202, body: { operation: { ...OPERATION, kind: action } } } });
+      valid(name, out);
+      expect(sent).toEqual([{ fn: "post", url: BASE + path, body: undefined }]);
+      expect(out.operation).toEqual({ id: OP, kind: action, status: "pending" });
+    }
+  });
+
+  it("staff actions check their ids before calling anything", () => {
+    for (const input of [{ id: "x", idempotencyKey: KEY }, { id: ID, idempotencyKey: "x" }, { id: `${ID}/../x`, idempotencyKey: KEY }]) {
+      const { out, urls } = run("stopInstance", input, {});
+      expect(out.error).toBe("InvalidRequest");
+      expect(urls).toEqual([]);
+    }
+    for (const input of [{ id: ID, idempotencyKey: KEY }, { id: ID, idempotencyKey: KEY, hostId: "x" }, { id: ID, idempotencyKey: KEY, hostId: HOST, allowAPointed: "yes" }]) {
+      const { out, urls } = run("moveInstance", input, {});
+      expect(out.error).toBe("InvalidRequest");
+      expect(urls).toEqual([]);
+    }
+    expect(run("upgradeInstance", { id: ID, idempotencyKey: KEY, version: "" }, {}).out.error).toBe("InvalidRequest");
+    expect(run("getOperation", { id: "nope" }, {}).out.error).toBe("InvalidRequest");
+  });
+
+  it("a refusal the routes chose to say comes through with its message, anything else is Upstream", () => {
+    const path = `/v1/tenants/${ID}/retry`;
+    const notFailed = run("retryInstance", { id: ID, idempotencyKey: KEY }, { [path]: { status: 409, body: { error: "NotFailed", message: "only a failed instance can be retried" } } });
+    expect(notFailed.out).toEqual({ error: "NotFailed", message: "only a failed instance can be retried" });
+    const start = `/v1/tenants/${ID}/start`;
+    expect(run("startInstance", { id: ID, idempotencyKey: KEY }, { [start]: { status: 409, body: { error: "TrialPoolFull", message: "x" } } }).out.error).toBe("TrialPoolFull");
+    const odd = run("stopInstance", { id: ID, idempotencyKey: KEY }, { [`/v1/tenants/${ID}/stop`]: { status: 500, body: { error: "Internal", message: "secret detail" } } });
+    expect(odd.out).toEqual({ error: "Upstream", message: "The provisioner could not complete the request." });
+  });
+
+  it("upgradeInstance sends the version on offer", () => {
+    const path = `/v1/tenants/${ID}/upgrade`;
+    const { out, sent } = run("upgradeInstance", { id: ID, version: "3.0.0", idempotencyKey: KEY }, { [path]: { status: 202, body: { operation: { ...OPERATION, kind: "upgrade" } } } });
+    valid("upgradeInstance", out);
+    expect(sent[0]!.body).toEqual({ version: "3.0.0" });
+    const gone = run("upgradeInstance", { id: ID, version: "3.0.0", idempotencyKey: KEY }, { [path]: { status: 409, body: { error: "UpgradeUnavailable", message: "that release is not on offer for this instance" } } });
+    expect(gone.out.error).toBe("UpgradeUnavailable");
+  });
+
+  it("moveInstance sends the host and answers the operation and the move", () => {
+    const path = `/v1/tenants/${ID}/move`;
+    const move = { id: "e0000000-0000-4000-8000-000000000001", phase: "queued" };
+    const { out, sent } = run("moveInstance", { id: ID, hostId: HOST, idempotencyKey: KEY }, { [path]: { status: 202, body: { operation: { ...OPERATION, kind: "move" }, move } } });
+    valid("moveInstance", out);
+    expect(sent[0]!.body).toEqual({ host_id: HOST, allow_a_pointed: false });
+    expect(out).toEqual({ operation: { id: OP, kind: "move", status: "pending" }, moveId: move.id });
+    const full = run("moveInstance", { id: ID, hostId: HOST, idempotencyKey: KEY }, { [path]: { status: 409, body: { error: "NoRoom", message: "the host lacks room for the instance" } } });
+    expect(full.out).toEqual({ error: "NoRoom", message: "the host lacks room for the instance" });
+  });
+
+  it("getOperation follows one operation", () => {
+    const path = `/v1/operations/${OP}`;
+    const { out, urls } = run("getOperation", { id: OP }, { [path]: { body: { operation: { ...OPERATION, status: "failed", error_code: "AgentError", steps: [{ name: "stop" }] } } } });
+    valid("getOperation", out);
+    expect(urls).toEqual([BASE + path]);
+    expect(out.operation).toEqual({ id: OP, kind: "stop", status: "failed", step: "stop", error: "AgentError" });
   });
 });

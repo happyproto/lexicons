@@ -61,6 +61,9 @@ const IMPLIES: Record<string, string[]> = {
   // public_operation lives in `instance`; provisioner_failure is
   // key_failure's fallback.
   keys: ["json", "failure", "provisioner", "instance"],
+  // staff_op checks UUIDs (`validate`), maps the operation (`instance`)
+  // and falls back to billing's refusals.
+  staffops: ["json", "failure", "validate", "provisioner", "instance", "billing"],
   records: ["json", "failure", "provisioner"],
   // provisioner_failure is metrics_failure's fallback; `urlencode` for the
   // trigger in the path.

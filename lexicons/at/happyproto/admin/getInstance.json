@@ -143,6 +143,11 @@
           "type": "string",
           "description": "The HappyView version the build carries, when known, e.g. 3.0.0-alpha.41."
         },
+        "availableVersion": {
+          "type": "ref",
+          "ref": "at.happyproto.admin.listInstances#availableVersion",
+          "description": "The release an upgrade would move it to, as its owner sees it. Absent when none is on offer."
+        },
         "desiredState": {
           "type": "string"
         },
