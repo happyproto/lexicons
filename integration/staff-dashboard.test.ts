@@ -31,6 +31,7 @@ describe("staff dashboard reads", () => {
     await fails(admin("getOverview"), "customer", "Forbidden");
     await fails(admin("getStoreStatus"), "customer", "Forbidden");
     await fails(admin("search"), "customer", "Forbidden", { params: { q: "x" } });
+    await fails(admin("matchAccounts"), "customer", "Forbidden", { input: { dids: ["did:plc:x"] } });
     await fails(admin("listAccounts"), "customer", "Forbidden");
     await fails(admin("listCollections"), "customer", "Forbidden");
     await fails(admin("getInstance"), "customer", "Forbidden", { params: { instance: "app" } });
@@ -92,6 +93,15 @@ describe("staff dashboard reads", () => {
     expect(out.customers).toEqual(none);
     const [req] = await provisioner.requests();
     expect(req.query).toEqual({ q: "nobody" });
+  });
+
+  test("matchAccounts asks for the DIDs in one read", async () => {
+    const none = { hits: [], more: false };
+    await provisioner.script("GET", "/v1/admin/search/dids", 200, { customers: none, orgs: none });
+    const out = await ok(admin("matchAccounts"), "staff", { input: { dids: ["did:plc:a", "did:plc:b"] } });
+    expect(out).toEqual({ customers: none, orgs: none });
+    const [req] = await provisioner.requests();
+    expect(req.query).toEqual({ dids: "did:plc:a,did:plc:b" });
   });
 
   test("getInstance with nothing metered or billed leaves those out", async () => {

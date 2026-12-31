@@ -1,6 +1,6 @@
 /**
  * The staff dashboard's reads, executed: admin.getOverview, getStoreStatus,
- * search, listAccounts, listOrgs, getCustomer, getOrg, getInstance, listCollections,
+ * search, matchAccounts, listAccounts, listOrgs, getCustomer, getOrg, getInstance, listCollections,
  * getCollection and getFleet's new fields. Each runs under Lua against the
  * provisioner's shapes, and every full answer is checked against its
  * lexicon.
@@ -21,6 +21,7 @@ const NAMES = [
   "getOverview",
   "getStoreStatus",
   "search",
+  "matchAccounts",
   "listAccounts",
   "listOrgs",
   "getCustomer",
@@ -291,6 +292,7 @@ describe("staff dashboard scripts", () => {
       getOverview: {},
       getStoreStatus: {},
       search: { q: "alice" },
+      matchAccounts: { dids: ["did:plc:alice"] },
       listAccounts: {},
       listOrgs: {},
       getCustomer: { did: "did:plc:alice" },
@@ -355,6 +357,24 @@ describe("staff dashboard scripts", () => {
     expect(out.projects.more).toBe(true);
     for (const q of ["   ", "x".repeat(257)]) {
       const bad = run("search", { q }, {});
+      expect(bad.out.error).toBe("InvalidRequest");
+      expect(bad.urls).toEqual([]);
+    }
+  });
+
+  it("matchAccounts maps the customers and orgs among the DIDs, and refuses no DIDs, too many, or a non-DID", () => {
+    const body = {
+      customers: { hits: [{ did: "did:plc:bob", email: "b@example.com", email_confirmed: true, cohort: "open_beta", billing_status: "none", suspended: false, projects: 0 }], more: false },
+      orgs: { hits: [{ did: ORG, handle: "team.example", name: "Team", status: "connected", projects: 1 }], more: false },
+    };
+    const { out, urls } = run("matchAccounts", { dids: ["did:plc:bob", ORG] }, { "/v1/admin/search/dids?dids=did%3Aplc%3Abob,did%3Aplc%3Aorgteam": { body } });
+    valid("matchAccounts", out);
+    expect(urls).toEqual([`${BASE}/v1/admin/search/dids?dids=did%3Aplc%3Abob,did%3Aplc%3Aorgteam`]);
+    expect(out.customers.hits[0]).toEqual({ did: "did:plc:bob", email: "b@example.com", emailConfirmed: true, cohort: "open_beta", billingStatus: "none", suspended: false, projects: 0 });
+    expect(out.orgs.hits[0].handle).toBe("team.example");
+    const many = Array.from({ length: 101 }, (_, i) => `did:plc:n${i}`);
+    for (const dids of [[], many, ["alice"]]) {
+      const bad = run("matchAccounts", { dids }, {});
       expect(bad.out.error).toBe("InvalidRequest");
       expect(bad.urls).toEqual([]);
     }
