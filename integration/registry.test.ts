@@ -894,7 +894,9 @@ describe("the registry indexes a software.release template end to end", () => {
 
     const pkg = await artifactBytes(`did=${did}&name=${TEMPLATE_NAME}&version=1.0.0&kind=package`);
     expect(pkg.status).toBe(200);
-    expect(pkg.type).toContain("application/gzip");
+    // HappyView serves a script's bytes under their own type only for types
+    // no browser renders as a page, and gzip is not on its list yet.
+    expect(pkg.type).toContain("application/octet-stream");
     expect([...pkg.bytes]).toEqual([...PACKAGE]);
   }, 150_000);
 
