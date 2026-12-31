@@ -2134,6 +2134,17 @@ function staffops.call(ctx, input, action, body)
     and staffops.ERRORS[decoded.error] then
     local message = type(decoded.message) == "string" and decoded.message ~= ""
       and decoded.message or "The provisioner refused the request."
+    local named = decoded.error == "APointedDomain" and type(decoded.details) == "table"
+      and type(decoded.details.hostnames) == "table" and decoded.details.hostnames or {}
+    local hostnames = {}
+    for _, name in ipairs(named) do
+      if type(name) == "string" and #hostnames < 20 then
+        hostnames[#hostnames + 1] = name:sub(1, 253)
+      end
+    end
+    if #hostnames > 0 then
+      message = "Domains: " .. table.concat(hostnames, ", ") .. "."
+    end
     return nil, failure(decoded.error, message)
   end
   return nil, billing.failure(status, decoded)

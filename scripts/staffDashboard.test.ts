@@ -599,11 +599,24 @@ describe("staff dashboard scripts", () => {
     expect(full.out).toEqual({ error: "NoRoom", message: "the host lacks room for the instance" });
   });
 
+  it("moveInstance names the A-pointed domains it refused over", () => {
+    const path = `/v1/tenants/${ID}/move`;
+    const refused = { error: "APointedDomain", message: "some custom domains point at the old host's address", details: { hostnames: ["a.example.com", 7, "b.example.com"] } };
+    const { out } = run("moveInstance", { id: ID, hostId: HOST, idempotencyKey: KEY }, { [path]: { status: 409, body: refused } });
+    expect(out).toEqual({ error: "APointedDomain", message: "Domains: a.example.com, b.example.com." });
+  });
+
   it("getOperation follows one operation", () => {
     const path = `/v1/operations/${OP}`;
     const { out, urls } = run("getOperation", { id: OP }, { [path]: { body: { operation: { ...OPERATION, status: "failed", error_code: "AgentError", steps: [{ name: "stop" }] } } } });
     valid("getOperation", out);
     expect(urls).toEqual([BASE + path]);
     expect(out.operation).toEqual({ id: OP, kind: "stop", status: "failed", step: "stop", error: "AgentError" });
+  });
+
+  it("getOperation says NotFound for an unknown operation and Upstream for anything else", () => {
+    const path = `/v1/operations/${OP}`;
+    expect(run("getOperation", { id: OP }, { [path]: { status: 404, body: { error: "NotFound", message: "m" } } }).out.error).toBe("NotFound");
+    expect(run("getOperation", { id: OP }, { [path]: { status: 409, body: { error: "SlugTaken", message: "m" } } }).out.error).toBe("Upstream");
   });
 });

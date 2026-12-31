@@ -16,8 +16,12 @@ function handle(input, ctx)
   -- Safe in the path: is_uuid admits only hex digits and hyphens.
   local status, body = provisioner(ctx, "GET", "/v1/operations/" .. id)
   local operation = status == 200 and type(body) == "table" and public_operation(body.operation) or nil
-  if not operation then
-    return provisioner_failure(status, body)
+  if operation then
+    return { operation = operation }
   end
-  return { operation = operation }
+  if status == 404 then
+    return failure("NotFound", "No such operation.")
+  end
+  log.warn("provisioner request failed", { status = status })
+  return failure("Upstream", "The provisioner could not complete the request.")
 end

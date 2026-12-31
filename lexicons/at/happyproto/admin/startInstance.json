@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "procedure",
-      "description": "Start any project, past the trial's card checks the provisioner keeps for owners. Staff only.",
+      "description": "Start any project. Staff start past what holds an owner back: an account suspension, a billing hold, and the trial's card checks and allowance, and starting clears the stop each of those made. Staff only.",
       "input": {
         "encoding": "application/json",
         "schema": {

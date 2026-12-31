@@ -50,54 +50,6 @@
           "description": "No such instance, or it has been deleted."
         },
         {
-          "name": "AccountSuspended",
-          "description": "Passed through from the provisioner: staff have suspended the account."
-        },
-        {
-          "name": "GroupDisconnected",
-          "description": "Passed through from the provisioner: the project's group is disconnected, so the project is read-only."
-        },
-        {
-          "name": "GroupStale",
-          "description": "Passed through from the provisioner: the project's group's roles couldn't be confirmed recently. Try again shortly."
-        },
-        {
-          "name": "GroupUnreachable",
-          "description": "Passed through from the provisioner: the project's group's host didn't answer, so its roles couldn't be confirmed."
-        },
-        {
-          "name": "InstanceLimit",
-          "description": "Passed through from the provisioner."
-        },
-        {
-          "name": "InsufficientRole",
-          "description": "The caller's role in the project's group is short of what this needs."
-        },
-        {
-          "name": "InvalidSlug",
-          "description": "Passed through from the provisioner: it reserves slugs by configuration as well."
-        },
-        {
-          "name": "NoCapacity",
-          "description": "Passed through from the provisioner."
-        },
-        {
-          "name": "NotEntitled",
-          "description": "Passed through from the provisioner."
-        },
-        {
-          "name": "OperationInProgress",
-          "description": "Passed through from the provisioner: the instance is already changing, or a request with this idempotencyKey is still running."
-        },
-        {
-          "name": "PlanNotOffered",
-          "description": "Passed through from the provisioner: owners may not pick that plan themselves; it is available on request."
-        },
-        {
-          "name": "SlugTaken",
-          "description": "Passed through from the provisioner."
-        },
-        {
           "name": "Upstream",
           "description": "The provisioner could not complete the request."
         }
