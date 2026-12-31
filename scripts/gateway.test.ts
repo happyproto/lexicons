@@ -1199,3 +1199,137 @@ describe("a caller whose account moved to another PDS", () => {
     expect(r.out.error).toBe("Upstream");
   });
 });
+
+describe("a template project through the gateway", () => {
+  const BLOG_PROJECT = at(DID, "software.release.project", "blog");
+  const BLOG_SIDECAR = at(DID, "at.happyproto.registry.template", "blog");
+  const TEMPLATE_INPUT = (template = "", name = "blog") => `{
+    name = "${name}",
+    publication = { name = "Blog" },
+    template = {
+      kind = "publishing",
+      keywords = { "blog" },
+      authors = { { name = "Trezy" } },
+      security = { { email = "security@example.com" } },
+      ${template}
+    },
+  }`;
+  const TEMPLATE_ARTIFACT = (extra = "") => `{
+    package = ${blob("application/gzip", 4096)},
+    templateId = "blog",
+    happyview = ">=3.0.0",
+    networkLexicons = { "site.standard.document" },
+    license = "MIT",
+    sections = { description = "A blog." },
+    ${extra}
+  }`;
+  /** blog, a template project the index already holds. */
+  const BLOG = `
+put("${BLOG_PROJECT}", "bafyblogproject", { ["$type"] = "software.release.project", name = "blog" })
+put("${BLOG_SIDECAR}", "bafyblogsidecar", {
+  ["$type"] = "at.happyproto.registry.template",
+  project = "${BLOG_PROJECT}",
+  publication = { uri = "${at(DID, "site.standard.publication", "3kblogpubaaaa")}", cid = "bafyblogpub" },
+  authors = { { name = "Trezy" } },
+  security = { { email = "security@example.com" } },
+})`;
+  const TEMPLATE_RELEASE = (template = TEMPLATE_ARTIFACT(), extra = "") =>
+    `{ name = "blog", version = "1.0.0", track = "latest", template = ${template}, ${extra} }`;
+
+  it("putProject writes the publication, a template sidecar, and the project", () => {
+    const r = call(PUT_PROJECT, TEMPLATE_INPUT());
+    expect(order(r.calls)).toEqual([
+      "create site.standard.publication",
+      "put at.happyproto.registry.template",
+      "put software.release.project",
+    ]);
+    const [publication, sidecar] = writes(r.calls);
+    expect(publication.body.url).toBe(`https://happyproto.at/templates/${DID}/blog`);
+    expect(sidecar.uri).toBe(BLOG_SIDECAR);
+    expect(sidecar.body).toEqual({
+      $type: "at.happyproto.registry.template",
+      project: BLOG_PROJECT,
+      publication: r.out.publication,
+      kind: "publishing",
+      keywords: ["blog"],
+      authors: [{ name: "Trezy" }],
+      security: [{ email: "security@example.com" }],
+    });
+    expect(r.out.sidecar.uri).toBe(BLOG_SIDECAR);
+  });
+
+  it("putProject refuses both project and template, writing nothing", () => {
+    const input = TEMPLATE_INPUT().replace("name = \"blog\",", `name = "blog", project = { pluginType = "library", authors = { { name = "T" } }, security = { { email = "s@x" } } },`);
+    const r = call(PUT_PROJECT, input);
+    expect(r.out.error).toBe("InvalidRecord");
+    expect(r.out.message).toContain("not both");
+    expect(writes(r.calls)).toEqual([]);
+  });
+
+  it("putProject refuses to turn a plugin into a template, or a template into a plugin", () => {
+    const toTemplate = call(PUT_PROJECT, TEMPLATE_INPUT("", "probe"));
+    expect(toTemplate.out).toMatchObject({ error: "InvalidRecord", message: "the project is a plugin, and cannot become a template" });
+    expect(writes(toTemplate.calls)).toEqual([]);
+    const toPlugin = call(PUT_PROJECT, PROJECT_INPUT().replace(`name = "probe",`, `name = "blog",`), { setup: BLOG });
+    expect(toPlugin.out).toMatchObject({ error: "InvalidRecord", message: "the project is a template, and cannot become a plugin" });
+    expect(writes(toPlugin.calls)).toEqual([]);
+  });
+
+  it("putProject validates a template anonymously with validateOnly", () => {
+    const r = call(PUT_PROJECT, TEMPLATE_INPUT().replace("name = \"blog\",", "name = \"blog\", validateOnly = true,"), { ctx: ANONYMOUS });
+    expect(r.out).toEqual({ valid: true });
+    const bad = call(PUT_PROJECT, TEMPLATE_INPUT(`kind = "Not A Kind",`), { ctx: ANONYMOUS });
+    expect(bad.out).toMatchObject({ error: "InvalidRecord", message: expect.stringContaining("kind") });
+  });
+
+  it("publishRelease writes a manifest carrying the template, the version, and the channel", () => {
+    const r = call(PUBLISH, TEMPLATE_RELEASE(), { setup: BLOG });
+    expect(order(r.calls)).toEqual([
+      "create software.release.manifest",
+      "create software.release.version",
+      "put software.release.channel",
+    ]);
+    const [manifest, version] = writes(r.calls);
+    expect(manifest.body.project).toBe(BLOG_PROJECT);
+    expect(manifest.body.artifacts).toEqual([
+      expect.objectContaining({ $type: "at.happyproto.template.v1", templateId: "blog" }),
+    ]);
+    expect(version.rkey).toBe("blog:1.0.0");
+  });
+
+  it("publishRelease resumes a template release whose channel write failed", () => {
+    const r = call(PUBLISH, TEMPLATE_RELEASE(), {
+      setup: BLOG + `\n__fail["software.release.channel"] = "the PDS is down"`,
+      again: "",
+    });
+    expect(r.first.error).toBe("Upstream");
+    expect(r.out.resumed).toBe(true);
+    expect(order(after(r.calls))).toEqual(["put software.release.channel"]);
+  });
+
+  it("publishRelease refuses a templateId that is not the project's name", () => {
+    const r = call(PUBLISH, TEMPLATE_RELEASE(TEMPLATE_ARTIFACT(`templateId = "other",`)), { setup: BLOG });
+    expect(r.out).toMatchObject({ error: "InvalidRecord", message: "templateId must be the project's name, blog" });
+    expect(writes(r.calls)).toEqual([]);
+  });
+
+  it("publishRelease refuses a template for a plugin project, and a plugin for a template project", () => {
+    const template = TEMPLATE_ARTIFACT(`templateId = "probe",`);
+    const intoPlugin = call(PUBLISH, `{ name = "probe", version = "1.1.0", track = "latest", template = ${template} }`);
+    expect(intoPlugin.out).toMatchObject({ error: "InvalidRecord", message: expect.stringContaining("is a plugin") });
+    const intoTemplate = call(PUBLISH, `{ name = "blog", version = "1.0.0", track = "latest", artifact = ${artifact()} }`, { setup: BLOG });
+    expect(intoTemplate.out).toMatchObject({ error: "InvalidRecord", message: expect.stringContaining("is a template") });
+    expect(writes(intoPlugin.calls).concat(writes(intoTemplate.calls))).toEqual([]);
+  });
+
+  it("publishRelease refuses both an artifact and a template", () => {
+    const r = call(PUBLISH, TEMPLATE_RELEASE(TEMPLATE_ARTIFACT(), `artifact = ${artifact()}`), { setup: BLOG });
+    expect(r.out).toMatchObject({ error: "InvalidRecord", message: expect.stringContaining("not both") });
+  });
+
+  it("publishRelease validates a template anonymously, applying the artifact rules", () => {
+    expect(call(PUBLISH, TEMPLATE_RELEASE(TEMPLATE_ARTIFACT(), "validateOnly = true"), { ctx: ANONYMOUS }).out).toEqual({ valid: true });
+    const bad = call(PUBLISH, TEMPLATE_RELEASE(TEMPLATE_ARTIFACT(`package = ${blob("application/wasm", 10)},`), "validateOnly = true"), { ctx: ANONYMOUS });
+    expect(bad.out).toMatchObject({ error: "InvalidRecord", message: expect.stringContaining("package") });
+  });
+});

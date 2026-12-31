@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "query",
-      "description": "Find plugins. Retired projects are left out unless includeRetired is set.",
+      "description": "Find plugins, or templates. Retired projects are left out unless includeRetired is set.",
       "parameters": {
         "type": "params",
         "properties": {
@@ -13,6 +13,15 @@
             "maxLength": 256,
             "description": "Text to match against the project's name, display name and keywords. Omit to list every project."
           },
+          "type": {
+            "type": "string",
+            "knownValues": [
+              "plugin",
+              "template"
+            ],
+            "default": "plugin",
+            "description": "Which projects to find: plugins, or templates. A listing of one never includes the other."
+          },
           "pluginType": {
             "type": "string",
             "knownValues": [
@@ -20,7 +29,12 @@
               "library",
               "interpreter"
             ],
-            "description": "Only projects of this type."
+            "description": "Only plugins of this type."
+          },
+          "kind": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "Only templates of this kind, such as `publishing`."
           },
           "includeRetired": {
             "type": "boolean",

@@ -1,7 +1,8 @@
 -- at.happyproto.registry.publishRelease
 --
--- Publish a version of a plugin to the caller's repo: the
--- software.release.manifest carrying the artifact, the changelog as a
+-- Publish a version of a plugin or template to the caller's repo: the
+-- software.release.manifest carrying the artifact (`artifact` for a plugin,
+-- `template` for a template), the changelog as a
 -- site.standard.document when one is given, the software.release.version, and
 -- the channel named by `track`, moved to it.
 --
@@ -36,11 +37,12 @@ local REUSE_WINDOW = 100
 --- served.
 local function reusable_manifest(our_did, caller, name, artifact)
   local wanted = canonical_json(artifact)
+  local artifact_type = artifact["$type"]
   local page = db.records(MANIFEST):did(caller)
     :where("project", "=", uri_of(caller, PROJECT, name))
     :sort("uri", "desc"):limit(REUSE_WINDOW):run() or {}
   for _, row in ipairs(page.records or {}) do
-    local found = manifest_artifact(row.record)
+    local found = manifest_artifact(row.record, artifact_type)
     if found and type(row.cid) == "string" and row.cid ~= ""
         and not manifest_marked(our_did, caller, name, row.uri)
         and canonical_json(found) == wanted then
@@ -66,27 +68,44 @@ function handle(input, ctx)
   if not TRACKS[track] then
     return failure("InvalidRecord", "track must be latest, beta or alpha")
   end
-  local problem = artifact_problem(input.artifact) or changelog_problem(input.changelog)
+  if input.artifact ~= nil and input.template ~= nil then
+    return failure("InvalidRecord", "give artifact for a plugin or template for a template, not both")
+  end
+  local kind = input.template ~= nil and "template" or "plugin"
+  local problem
+  if kind == "template" then
+    problem = release.template_problem(input.template)
+    if not problem and input.template.templateId ~= name then
+      problem = "templateId must be the project's name, " .. name
+    end
+  else
+    problem = artifact_problem(input.artifact)
+  end
+  problem = problem or changelog_problem(input.changelog)
   if problem then return failure("InvalidRecord", problem) end
-  -- The indexer finds the plugin among a manifest's artifacts by its type,
+  -- The indexer finds the artifact among a manifest's artifacts by its type,
   -- so it is always written, and compared, with one. A shallow copy, so the
   -- caller's input is left as it was; the nested values are only read.
   local artifact = {}
-  for k, v in pairs(input.artifact) do artifact[k] = v end
-  artifact["$type"] = ARTIFACT_TYPE
+  for k, v in pairs(input.template or input.artifact) do artifact[k] = v end
+  artifact["$type"] = release.artifact_type(kind)
   local changelog = input.changelog ~= "" and input.changelog or nil
 
   local caller = ctx.caller_did
   local version_row, resumed_manifest
   if caller then
-    local sidecar = live_sidecar(our_did, caller, name)
+    local sidecar, held = live_sidecar(our_did, caller, name)
     if not sidecar or not db.get(uri_of(caller, PROJECT, name)) then
       return failure(
         "ProjectMissing",
-        "no plugin project of that name is indexed for you, so this release would index against nothing; call putProject first"
+        "no project of that name is indexed for you, so this release would index against nothing; call putProject first"
       )
     end
-    if artifact.pluginType ~= (sidecar.record or {}).pluginType then
+    if held ~= kind then
+      return failure("InvalidRecord", "the project is a " .. held .. "; give its release as "
+        .. (held == "template" and "template" or "artifact"))
+    end
+    if kind == "plugin" and artifact.pluginType ~= (sidecar.record or {}).pluginType then
       return failure("InvalidRecord", "pluginType must be the project's, " .. tostring((sidecar.record or {}).pluginType))
     end
 
@@ -97,7 +116,7 @@ function handle(input, ctx)
     if version_row then
       local ref = (version_row.record or {}).manifest
       local manifest = type(ref) == "table" and type(ref.uri) == "string" and db.get(ref.uri) or nil
-      local existing = manifest and manifest.cid == ref.cid and manifest_artifact(manifest.record)
+      local existing = manifest and manifest.cid == ref.cid and manifest_artifact(manifest.record, artifact["$type"])
       if not existing or canonical_json(existing) ~= canonical_json(artifact) then
         return failure("VersionExists", "that version is already published with another artifact; publish a new one")
       end

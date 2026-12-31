@@ -794,3 +794,147 @@ describe("the registry indexes a software.release plugin end to end", () => {
     expect(other.suspect).toBe(true);
   }, 60_000);
 });
+
+describe("the registry indexes a software.release template end to end", () => {
+  const TEMPLATE_NAME = `blog-${Date.now().toString(36)}`;
+  const TEMPLATE_SIDECAR = "at.happyproto.registry.template";
+  /** Not a real package: the registry only copies it and checks its CID. */
+  const PACKAGE = new Uint8Array([0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03]);
+
+  let publisher: Account;
+  let did: string;
+  let packageBlob: BlobRef;
+  let manifest: Ref;
+  let version: Ref;
+
+  const projectUri = () => `at://${did}/${PROJECT}/${TEMPLATE_NAME}`;
+  const versionParams = () => ({ did, name: TEMPLATE_NAME, version: "1.0.0" });
+
+  beforeAll(async () => {
+    const live = await stack();
+    publisher = live.accounts.happyproto;
+    did = publisher.did;
+    await awaitFirehose();
+    packageBlob = await uploadBlob(publisher, PACKAGE, "application/gzip");
+  }, 60_000);
+
+  test("a template sidecar and its project are indexed as a template", async () => {
+    const publication = await publish(publisher, PUBLICATION, {
+      name: "Integration Blog",
+      url: `https://happyproto.at/templates/${did}/${TEMPLATE_NAME}`,
+    });
+    await publish(
+      publisher,
+      TEMPLATE_SIDECAR,
+      {
+        project: projectUri(),
+        publication,
+        kind: "publishing",
+        keywords: ["integration"],
+        authors: [{ name: "HappyProto" }],
+        security: [{ email: "security@example.com" }],
+      },
+      TEMPLATE_NAME,
+    );
+    await publish(publisher, PROJECT, { name: TEMPLATE_NAME }, TEMPLATE_NAME);
+
+    const view = await eventually(
+      async () => {
+        const body = await read("getProject", { actor: did, name: TEMPLATE_NAME });
+        return body?.publication?.name === "Integration Blog" ? body : null;
+      },
+      { label: "getProject to show the template's cached publication", timeoutMs: 60_000 },
+    );
+    expect(view).toMatchObject({ uri: projectUri(), type: "template", kind: "publishing" });
+    expect(view.pluginType).toBeUndefined();
+    await ok(`${REGISTRY}.getProject`, null, { params: { actor: did, name: TEMPLATE_NAME } });
+  }, 90_000);
+
+  test("a release is read back through getVersion once its package is copied", async () => {
+    manifest = await publish(publisher, MANIFEST, {
+      project: projectUri(),
+      artifacts: [
+        {
+          $type: "at.happyproto.template.v1",
+          package: packageBlob,
+          templateId: TEMPLATE_NAME,
+          happyview: ">=3.0.0",
+          networkLexicons: ["site.standard.document"],
+          scripts: ["record.index:site.standard.document"],
+          variables: [{ name: "BLOG_SCOPE", description: "Which accounts to index.", required: true }],
+          license: "MIT",
+          sections: { description: "A template published by the integration suite." },
+        },
+      ],
+    });
+    version = await publish(
+      publisher,
+      VERSION,
+      { project: projectUri(), version: "1.0.0", manifest },
+      `${TEMPLATE_NAME}:1.0.0`,
+    );
+    await publish(
+      publisher,
+      CHANNEL,
+      { project: projectUri(), channel: "latest", name: "latest", version },
+      `${TEMPLATE_NAME}:latest`,
+    );
+
+    const view = await eventually(
+      async () => {
+        const body = await read("getVersion", versionParams());
+        return body?.availability === "available" ? body : null;
+      },
+      { label: "getVersion to report the template version available", timeoutMs: 90_000 },
+    );
+    expect(view).toMatchObject({ uri: version.uri, version: "1.0.0", manifest, suspect: false });
+    expect(view.artifact).toMatchObject({ $type: "at.happyproto.template.v1", templateId: TEMPLATE_NAME });
+    expect(view.artifact.package).toEqual(packageBlob);
+    await ok(`${REGISTRY}.getVersion`, null, { params: versionParams() });
+
+    const pkg = await artifactBytes(`did=${did}&name=${TEMPLATE_NAME}&version=1.0.0&kind=package`);
+    expect(pkg.status).toBe(200);
+    expect(pkg.type).toContain("application/gzip");
+    expect([...pkg.bytes]).toEqual([...PACKAGE]);
+  }, 150_000);
+
+  test("searchProjects lists it for type=template, and plugin listings don't include it", async () => {
+    const templates = await ok(`${REGISTRY}.searchProjects`, null, { params: { type: "template" } });
+    expect(urisOf(templates.projects)).toContain(projectUri());
+    expect(templates.projects.every((p: { type: string }) => p.type === "template")).toBe(true);
+    const byName = await ok(`${REGISTRY}.searchProjects`, null, { params: { type: "template", q: TEMPLATE_NAME } });
+    expect(urisOf(byName.projects)).toEqual([projectUri()]);
+
+    const plugins = await ok(`${REGISTRY}.searchProjects`, null, { params: {} });
+    expect(urisOf(plugins.projects)).not.toContain(projectUri());
+    expect(plugins.projects.every((p: { type: string }) => p.type === "plugin")).toBe(true);
+    const pluginsByName = await ok(`${REGISTRY}.searchProjects`, null, { params: { q: TEMPLATE_NAME } });
+    expect(pluginsByName.projects).toEqual([]);
+    const explicit = await ok(`${REGISTRY}.searchProjects`, null, { params: { type: "plugin", q: TEMPLATE_NAME } });
+    expect(explicit.projects).toEqual([]);
+
+    const resolved = await ok(`${REGISTRY}.resolveChannel`, null, {
+      params: { did, name: TEMPLATE_NAME, channel: "latest" },
+    });
+    expect(resolved).toMatchObject({ uri: version.uri, version: "1.0.0" });
+  }, 30_000);
+
+  test("a plugin sidecar for the template's name is not indexed", async () => {
+    await publish(
+      publisher,
+      SIDECAR,
+      {
+        project: projectUri(),
+        publication: { uri: `at://${did}/${PUBLICATION}/3kpubaaaaaaaa`, cid: manifest.cid },
+        pluginType: "library",
+        authors: [{ name: "HappyProto" }],
+        security: [{ email: "security@example.com" }],
+      },
+      TEMPLATE_NAME,
+    );
+    await Bun.sleep(SETTLE_MS);
+    const view = await ok(`${REGISTRY}.getProject`, null, { params: { actor: did, name: TEMPLATE_NAME } });
+    expect(view.type).toBe("template");
+    expect(view.sidecar.uri).toBe(`at://${did}/${TEMPLATE_SIDECAR}/${TEMPLATE_NAME}`);
+  }, 30_000);
+});

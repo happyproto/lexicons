@@ -2,7 +2,8 @@
 --
 -- xrpc.query:at.happyproto.registry.searchProjects
 --
--- Finds plugins. Retired projects are left out unless asked for.
+-- Finds plugins, or with `type = template`, templates. A listing of one
+-- never includes the other. Retired projects are left out unless asked for.
 --
 -- Two paths. With `q`, display names and project names are matched and the
 -- answer is capped at `limit`, with no cursor, since it merges two queries.
@@ -10,14 +11,15 @@
 --
 -- Both paths read only rows a stranger cannot make on their own: display
 -- names come from the registry's own state rows, and projects are stored
--- only while a live plugin sidecar exists, and only once both are written.
+-- only while a live sidecar exists, and only once both are written.
 -- Paging sidecars instead would let an account that writes nothing but
 -- sidecars fill every page every instance walks. The index's ranked
 -- substring search can be scoped to neither, so it is not used.
 --
--- A project row carries no plugin type, so `pluginType`, like `retired`, is
--- applied to the page after it is read: a filtered page can hold fewer than
--- `limit` projects and still carry a cursor.
+-- A project row carries neither its kind nor its plugin type, so `type`,
+-- `pluginType`, `kind`, and `retired` are applied to the page after it is
+-- read: a filtered page can hold fewer than `limit` projects and still carry
+-- a cursor.
 
 local db = require("happyview.db")
 
@@ -92,7 +94,10 @@ function handle(input, ctx)
   local limit, cursor = registry_page(input)
   -- Query parameters can arrive as text.
   local include_retired = input.includeRetired == true or input.includeRetired == "true"
-  local plugin_type = type(input.pluginType) == "string" and input.pluginType ~= "" and input.pluginType or nil
+  local function param(v) return type(v) == "string" and v ~= "" and v or nil end
+  local project_type = param(input.type) or "plugin"
+  local plugin_type = param(input.pluginType)
+  local template_kind = param(input.kind)
   local q = input.q
   local searching = type(q) == "string" and q ~= ""
 
@@ -116,7 +121,9 @@ function handle(input, ctx)
     local view = is_did(c.did) and is_project_name(c.name)
       and project_view(our_did, c.did, c.name, handles[c.did]) or nil
     local wanted = view
+      and view.type == project_type
       and (plugin_type == nil or view.pluginType == plugin_type)
+      and (template_kind == nil or view.kind == template_kind)
       and (include_retired or view.lifecycle.state ~= "retired")
     if wanted and #projects < limit then projects[#projects + 1] = view end
   end

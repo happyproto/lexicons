@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "query",
-      "description": "One plugin, by publisher and name.",
+      "description": "One plugin or template, by publisher and name.",
       "parameters": {
         "type": "params",
         "required": [

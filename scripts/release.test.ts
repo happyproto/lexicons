@@ -411,6 +411,111 @@ describe("manifest_artifact", () => {
   });
 });
 
+/** A valid template artifact, with `extra` spliced in to override fields. */
+const template = (extra = "") => `{
+  ["$type"] = "at.happyproto.template.v1",
+  package = ${blob("application/gzip", 4096)},
+  screenshots = { { image = ${blob("image/png", 3000)}, width = 1280, height = 720 } },
+  templateId = "standard-site",
+  happyview = ">=3.0.0-beta.60",
+  requires = { ["at://did:plc:bob/software.release.project/happyview-typescript"] = ">=1.0.0" },
+  lexicons = { "at.happyproto.standardsite.listDocuments" },
+  networkLexicons = { "site.standard.document", "site.standard.publication" },
+  scripts = { "xrpc.query:at.happyproto.standardsite.listDocuments", "record.index:site.standard.document" },
+  variables = { { name = "STANDARD_SITE_SCOPE", description = "Which accounts to index.", default = "all", required = true } },
+  clientScopes = { "include:site.standard.authFull" },
+  license = "MIT",
+  sections = { description = "Indexes standard.site." },
+  ${extra}
+}`;
+
+describe("release.template_problem", () => {
+  const problem = (extra: string) => lua(`return release.template_problem(${template(extra)})`);
+
+  it("passes a valid template", async () => {
+    expect(await problem("")).toBeNull();
+  });
+  it("passes one with only the required fields", async () => {
+    expect(await lua(`return release.template_problem({
+      package = ${blob("application/gzip", 10)}, templateId = "t", happyview = "*",
+      license = "MIT", sections = { description = "d" },
+    })`)).toBeNull();
+  });
+
+  const refused: [string, string, RegExp][] = [
+    ["a plugin's type", `["$type"] = "at.happyproto.plugin.v1",`, /not an at\.happyproto\.template\.v1/],
+    ["a missing package", "package = false,", /package/],
+    ["a package that is not gzip", `package = ${blob("application/wasm", 10)},`, /package/],
+    ["a package over 5 MiB", `package = ${blob("application/gzip", 5242881)},`, /package is larger/],
+    ["9 screenshots", `screenshots = { ${Array(9).fill(`{ image = ${blob("image/png", 10)}, width = 1, height = 1 }`).join(", ")} },`, /more than 8/],
+    ["an svg screenshot", `screenshots = { { image = ${blob("image/svg+xml", 10)}, width = 1, height = 1 } },`, /screenshots/],
+    ["a checksum", `checksum = "sha256:abc",`, /checksum/],
+    ["a templateId that is not a project name", `templateId = "Standard_Site",`, /templateId/],
+    ["no happyview requirement", "happyview = false,", /happyview/],
+    ["a || happyview requirement", `happyview = ">=3.0.0 || ^2",`, /happyview uses `\|\|`/],
+    ["an env key in requires", `requires = { ["env:happyview"] = ">=3.0.0" },`, /goes in happyview/],
+    ["a requires key that is not a project", `requires = { ["happyview-lua"] = ">=1.0.0" },`, /requires key/],
+    ["a lexicon that is not an NSID", `lexicons = { "standardsite" },`, /lexicons\[1\] is not an NSID/],
+    ["a network lexicon that is not an NSID", `networkLexicons = { "site..document" },`, /networkLexicons\[1\]/],
+    ["lexicons given as a map", `lexicons = { a = "x.y.z" },`, /lexicons must be a list/],
+    ["more than 64 variables", `variables = { ${Array(65).fill(`{ name = "A", description = "d" }`).join(", ")} },`, /variables lists more than 64/],
+    ["a lowercase variable", `variables = { { name = "scope", description = "d" } },`, /variables\[1\]\.name/],
+    ["a repeated variable", `variables = { { name = "A", description = "d" }, { name = "A", description = "e" } },`, /A twice/],
+    ["a variable with no description", `variables = { { name = "A" } },`, /description/],
+    ["a variable whose default is not text", `variables = { { name = "A", description = "d", default = 1 } },`, /default/],
+    ["a variable whose required is not a boolean", `variables = { { name = "A", description = "d", required = "yes" } },`, /required/],
+    ["a scope with a space", `clientScopes = { "repo:a repo:b" },`, /one word/],
+    ["a script trigger over 512", `scripts = { string.rep("s", 513) },`, /scripts\[1\]/],
+    ["no license", "license = false,", /license/],
+    ["no description", `sections = { installation = "x" },`, /description/],
+  ];
+  for (const [what, extra, message] of refused) {
+    it(`refuses ${what}`, async () => {
+      expect(await problem(extra)).toMatch(message);
+    });
+  }
+});
+
+describe("release.is_nsid", () => {
+  for (const nsid of ["com.example.thing", "site.standard.document", "at.happyproto.registry.getVersion", "a-b.c.dThing2"]) {
+    it(`accepts ${nsid}`, async () => {
+      expect(await lua(`return release.is_nsid("${nsid}")`)).toBe(true);
+    });
+  }
+  for (const nsid of ["example.thing", "com..thing", "com.example.", "com.example.2thing", "com.example.thing-x", "com.example.th ing", ""]) {
+    it(`refuses "${nsid}"`, async () => {
+      expect(await lua(`return release.is_nsid("${nsid}")`)).toBe(false);
+    });
+  }
+});
+
+describe("a template project", () => {
+  const sidecar = `{
+    project = "at://${DID}/software.release.project/x",
+    publication = { uri = "at://${DID}/site.standard.publication/3kpubaaaaaaaa", cid = "${CID}" },
+    kind = "publishing",
+    authors = { { name = "Trezy" } },
+    security = { { email = "sec@example.com" } },
+  }`;
+
+  it("passes a template sidecar with no plugin type", async () => {
+    expect(await lua(`return sidecar_problem(${sidecar}, "${DID}", "x", "template")`)).toBeNull();
+  });
+  it("refuses it as a plugin sidecar, which needs a plugin type", async () => {
+    expect(await lua(`return sidecar_problem(${sidecar}, "${DID}", "x")`)).toMatch(/pluginType/);
+  });
+  it("refuses a kind that is not name-shaped", async () => {
+    expect(await lua(`local r = ${sidecar}\nr.kind = "Publishing!"\nreturn sidecar_problem(r, "${DID}", "x", "template")`))
+      .toMatch(/kind/);
+  });
+  it("finds the template artifact, and only by its own type", async () => {
+    expect(await lua(`local a = manifest_artifact({ artifacts = { ${artifact()}, ${template()} } }, release.artifact_type("template"))
+      return a.templateId`)).toBe("standard-site");
+    expect(await lua(`local _, p = manifest_artifact({ artifacts = { ${template()} } }) return p`))
+      .toMatch(/carries no at\.happyproto\.plugin\.v1/);
+  });
+});
+
 describe("lifecycle", () => {
   const status = (tid: string, fields: string) =>
     `{ uri = "at://${DID}/software.release.status/${tid}", record = { subject = "s", ${fields} } }`;

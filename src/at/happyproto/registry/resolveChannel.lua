@@ -2,10 +2,10 @@
 --
 -- xrpc.query:at.happyproto.registry.resolveChannel
 --
--- The version a plugin's channel points at. A version that is no longer
--- installable is answered with its state rather than passed over for an
--- older one: only the publisher may move a channel, and an install that
--- silently fell back would be one nobody chose.
+-- The version a plugin's or template's channel points at. A version that is
+-- no longer installable is answered with its state rather than passed over
+-- for an older one: only the publisher may move a channel, and an install
+-- that silently fell back would be one nobody chose.
 --
 -- A project whose sidecar was deleted resolves no channel, so no new install
 -- finds it; a version already installed still loads by exact version.

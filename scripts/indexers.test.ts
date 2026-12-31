@@ -14,6 +14,7 @@ const MANIFEST_SCRIPT = await generated("src/software/release/manifest.lua");
 const VERSION_SCRIPT = await generated("src/software/release/version.lua");
 const CHANNEL_SCRIPT = await generated("src/software/release/channel.lua");
 const STATUS_SCRIPT = await generated("src/software/release/status.lua");
+const TEMPLATE_SCRIPT = await generated("src/at/happyproto/registry/template.lua");
 
 const DID = "did:plc:pub";
 const EVE = "did:plc:eve";
@@ -989,4 +990,106 @@ __indexed["${P}"] = { uri = "${P}", cid = "bafyghostp", record = { name = "${NAM
       });
     }
   }
+});
+
+describe("a template project", () => {
+  const NAME = "blog";
+  const P = at(DID, "software.release.project", NAME);
+  const T = at(DID, "at.happyproto.registry.template", NAME);
+  const M = at(DID, "software.release.manifest", "3kblog");
+  const templateSidecar = (did: string, name: string) => `{
+    ["$type"] = "at.happyproto.registry.template",
+    project = "${at(did, "software.release.project", name)}",
+    publication = { uri = "${at(did, "site.standard.publication", "3kpubaaaaaaaa")}", cid = "bafypub" },
+    kind = "publishing",
+    authors = { { name = "Trezy" } },
+    security = { { email = "security@example.com" } },
+  }`;
+  const TEMPLATE_ARTIFACT = (templateId = NAME) => `{
+    ["$type"] = "at.happyproto.template.v1",
+    package = ${blob("application/gzip", 4096)},
+    templateId = "${templateId}",
+    happyview = ">=3.0.0",
+    license = "MIT",
+    sections = { description = "A blog." },
+  }`;
+  const TEMPLATE = `
+put("${T}", "bafytemplate", ${templateSidecar(DID, NAME)})
+put("${P}", "bafyblog", { ["$type"] = "software.release.project", name = "${NAME}" })
+put("${M}", "bafyblogmanifest", ${manifest(P, TEMPLATE_ARTIFACT())})`;
+  const sidecarEvent = { collection: "at.happyproto.registry.template", rkey: NAME, record: templateSidecar(DID, NAME) };
+  const manifestEvent = (artifact = TEMPLATE_ARTIFACT()) =>
+    ({ collection: "software.release.manifest", rkey: "3knewblog", record: manifest(P, artifact) });
+
+  it("stores its sidecar, fetches the pinned publication, and backfills the project", () => {
+    const { out, calls } = index(TEMPLATE_SCRIPT, sidecarEvent);
+    expect(out).toBe(true);
+    expect(jobs(calls).map((j) => j.job_type)).toEqual(["registry.fetch-publication", "registry.backfill-project"]);
+  });
+
+  it("refuses a template sidecar for a project that is a plugin", () => {
+    const record = templateSidecar(DID, "probe");
+    const { out, calls } = index(TEMPLATE_SCRIPT, { ...sidecarEvent, rkey: "probe", record });
+    expect(out).toBeNull();
+    expect(jobs(calls)).toEqual([]);
+  });
+
+  it("refuses a template sidecar for a plugin whose sidecar was deleted", () => {
+    const record = templateSidecar(DID, "probe");
+    expect(index(TEMPLATE_SCRIPT, { ...sidecarEvent, rkey: "probe", record }, { setup: sidecarDeleted }).out).toBeNull();
+  });
+
+  it("refuses a plugin sidecar for a project that is a template", () => {
+    const record = sidecar(DID, NAME);
+    const event = { collection: "at.happyproto.registry.project", rkey: NAME, record };
+    expect(index(SIDECAR_SCRIPT, event, { setup: TEMPLATE }).out).toBeNull();
+  });
+
+  it("refuses a template sidecar with a plugin type and no authors", () => {
+    const record = templateSidecar(DID, NAME).replace(`authors = { { name = "Trezy" } },`, `pluginType = "library",`);
+    expect(index(TEMPLATE_SCRIPT, { ...sidecarEvent, record }).out).toBeNull();
+  });
+
+  it("marks the project's state when its sidecar is deleted", () => {
+    const { calls } = index(TEMPLATE_SCRIPT, { ...sidecarEvent, action: "delete", record: undefined }, { setup: TEMPLATE });
+    expect(writes(calls).map((w) => w.body)).toEqual([{ did: DID, name: NAME, sidecarDeleted: true }]);
+  });
+
+  it("stores its project", () => {
+    const event = { collection: "software.release.project", rkey: NAME, record: `{ name = "${NAME}" }` };
+    expect(index(PROJECT_SCRIPT, event, { setup: TEMPLATE + "\n" + unindex(P) }).out).toBe(true);
+  });
+
+  it("stores a manifest carrying a template artifact", () => {
+    expect(index(MANIFEST_SCRIPT, manifestEvent(), { setup: TEMPLATE }).out).toBe(true);
+  });
+
+  it("skips a manifest carrying only a plugin artifact", () => {
+    expect(index(MANIFEST_SCRIPT, manifestEvent(ARTIFACT), { setup: TEMPLATE }).out).toBeNull();
+  });
+
+  it("skips a manifest whose templateId is not the project's name", () => {
+    expect(index(MANIFEST_SCRIPT, manifestEvent(TEMPLATE_ARTIFACT("other")), { setup: TEMPLATE }).out).toBeNull();
+  });
+
+  it("skips a manifest whose template breaks the artifact rules", () => {
+    const artifact = TEMPLATE_ARTIFACT().replace(`happyview = ">=3.0.0",`, "");
+    expect(index(MANIFEST_SCRIPT, manifestEvent(artifact), { setup: TEMPLATE }).out).toBeNull();
+  });
+
+  it("skips a template artifact in a plugin project's manifest", () => {
+    const record = manifest(PROJECT_URI, TEMPLATE_ARTIFACT("probe"));
+    expect(index(MANIFEST_SCRIPT, { ...manifestEvent(), record }).out).toBeNull();
+  });
+
+  it("stores a version, starts its state pending and enqueues the copy", () => {
+    const record = versionRecord({ project: P, manifestUri: M, manifestCid: "bafyblogmanifest" });
+    const event = { collection: "software.release.version", rkey: `${NAME}:1.0.0`, record };
+    const { out, calls } = index(VERSION_SCRIPT, event, { setup: TEMPLATE });
+    expect(out).toBe(true);
+    expect(writes(calls).map((w) => w.body.availability)).toEqual(["pending"]);
+    expect(jobs(calls)).toEqual([
+      { fn: "create", job_type: "registry.copy-version", input: { did: DID, name: NAME, version: "1.0.0" } },
+    ]);
+  });
 });

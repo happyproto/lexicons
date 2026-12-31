@@ -1069,6 +1069,107 @@ __put("${at(DID, "software.release.channel", "ghost.latest")}", "bafyghostlatest
   });
 });
 
+const BLOG_PROJECT = at(DID, "software.release.project", "blog");
+const BLOG_MANIFEST = at(DID, "software.release.manifest", "3kblog");
+const BLOG_VERSION = at(DID, "software.release.version", "blog:1.0.0");
+/** A template project, blog 1.0.0 on `latest`, beside the plugins. */
+const BLOG = `
+__put("${BLOG_PROJECT}", "bafyblogproject", { ["$type"] = "software.release.project", name = "blog" })
+__put("${at(DID, "at.happyproto.registry.template", "blog")}", "bafyblogsidecar", {
+  ["$type"] = "at.happyproto.registry.template",
+  project = "${BLOG_PROJECT}",
+  publication = { uri = "${at(DID, "site.standard.publication", "3kblogpubaaaa")}", cid = "bafyblogpub" },
+  kind = "publishing",
+  keywords = { "blog" },
+  authors = { { name = "Trezy" } },
+  security = { { email = "security@example.com" } },
+})
+__put("${BLOG_MANIFEST}", "bafyblogmanifest", {
+  ["$type"] = "software.release.manifest", project = "${BLOG_PROJECT}",
+  artifacts = { {
+    ["$type"] = "at.happyproto.template.v1",
+    package = ${blob(CIDS.stray, "application/gzip", 40)},
+    templateId = "blog",
+    happyview = ">=3.0.0",
+    networkLexicons = { "site.standard.document" },
+    license = "MIT",
+    sections = { description = "A blog." },
+  } },
+})
+__put("${BLOG_VERSION}", "bafyblogversion", {
+  ["$type"] = "software.release.version", project = "${BLOG_PROJECT}", version = "1.0.0",
+  manifest = { uri = "${BLOG_MANIFEST}", cid = "bafyblogmanifest" },
+})
+__put("${state("blog:1.0.0")}", nil, {
+  did = "${DID}", name = "blog", version = "1.0.0", uri = "${BLOG_VERSION}",
+  manifestUri = "${BLOG_MANIFEST}", manifestCid = "bafyblogmanifest",
+  availability = "available", suspect = false,
+  held = { package = { cid = "${CIDS.stray}", mimeType = "application/gzip", size = 40 } },
+})
+__put("${at(DID, "software.release.channel", "blog:latest")}", "bafybloglatest", {
+  ["$type"] = "software.release.channel", project = "${BLOG_PROJECT}", channel = "latest", name = "latest",
+  version = { uri = "${BLOG_VERSION}", cid = "bafyblogversion" },
+})`;
+
+describe("a template project", () => {
+  const names = (out: any) => (Array.isArray(out.projects) ? out.projects : []).map((p: any) => p.name);
+
+  it("is left out of plugin listings, by page and by name", () => {
+    expect(names(query(SEARCH, `{ includeRetired = true }`, { setup: BLOG }).out)).toEqual(["old", "probe"]);
+    expect(names(query(SEARCH, `{ type = "plugin", includeRetired = true }`, { setup: BLOG }).out)).toEqual(["old", "probe"]);
+    expect(query(SEARCH, `{ q = "blog" }`, { setup: BLOG }).out.projects).toEqual({});
+  });
+
+  it("is listed, alone, when searchProjects asks for templates", () => {
+    const { out } = query(SEARCH, `{ type = "template", includeRetired = true }`, { setup: BLOG });
+    expect(names(out)).toEqual(["blog"]);
+    expect(out.projects[0]).toMatchObject({
+      type: "template",
+      kind: "publishing",
+      sidecar: { uri: at(DID, "at.happyproto.registry.template", "blog"), cid: "bafyblogsidecar" },
+      publication: { name: "blog", url: `https://happyproto.at/templates/${DID}/blog` },
+      channels: { latest: { version: "1.0.0", availability: "available" } },
+    });
+    expect(out.projects[0].pluginType).toBeUndefined();
+    expect(names(query(SEARCH, `{ type = "template", q = "blo" }`, { setup: BLOG }).out)).toEqual(["blog"]);
+  });
+
+  it("filters templates by kind, and lists none for a type it does not know", () => {
+    expect(names(query(SEARCH, `{ type = "template", kind = "publishing" }`, { setup: BLOG }).out)).toEqual(["blog"]);
+    expect(query(SEARCH, `{ type = "template", kind = "events" }`, { setup: BLOG }).out.projects).toEqual({});
+    expect(query(SEARCH, `{ type = "theme" }`, { setup: BLOG }).out.projects).toEqual({});
+  });
+
+  it("marks every plugin's view as a plugin", () => {
+    const { out } = query(SEARCH, `{ includeRetired = true }`, { setup: BLOG });
+    expect(out.projects.map((p: any) => p.type)).toEqual(["plugin", "plugin"]);
+    expect(out.projects[0].kind).toBeUndefined();
+  });
+
+  it("answers getProject, getVersion, listVersions, and resolveChannel", () => {
+    expect(query(GET_PROJECT, `{ actor = "${DID}", name = "blog" }`, { setup: BLOG }).out.type).toBe("template");
+    const version = query(GET_VERSION, `{ did = "${DID}", name = "blog", version = "1.0.0" }`, { setup: BLOG }).out;
+    expect(version).toMatchObject({ name: "blog", version: "1.0.0", availability: "available" });
+    expect(version.artifact).toMatchObject({ $type: "at.happyproto.template.v1", templateId: "blog" });
+    const listed = query(LIST_VERSIONS, `{ did = "${DID}", name = "blog" }`, { setup: BLOG }).out;
+    expect(listed.versions.map((v: any) => v.version)).toEqual(["1.0.0"]);
+    const resolved = query(RESOLVE, `{ did = "${DID}", name = "blog", channel = "latest" }`, { setup: BLOG }).out;
+    expect(resolved.version).toBe("1.0.0");
+  });
+
+  it("serves its package from getArtifact by kind", () => {
+    const setup = BLOG + `\n__blobs["${CIDS.stray}"] = { size = 40 }`;
+    const { out } = query(GET_ARTIFACT, `{ did = "${DID}", name = "blog", version = "1.0.0", kind = "package" }`, { setup });
+    expect(out).toMatchObject({ ref: { $link: CIDS.stray }, mimeType: "application/gzip" });
+  });
+
+  it("answers no version from a manifest carrying only a plugin artifact", () => {
+    const setup = BLOG + `\n__indexed["${BLOG_MANIFEST}"].record.artifacts = { ${artifact(CIDS.stray, CIDS.stray, "")} }`;
+    const { out } = query(GET_VERSION, `{ did = "${DID}", name = "blog", version = "1.0.0" }`, { setup });
+    expect(out.error).toBe("VersionNotFound");
+  });
+});
+
 describe("answers validate against the query lexicons", () => {
   // The harness encodes an empty list as {}, so these cases are chosen to
   // have no empty arrays; json.to_array covers the empty case in HappyView.
@@ -1098,13 +1199,16 @@ describe("answers validate against the query lexicons", () => {
     ["at.happyproto.registry.searchProjects", SEARCH, `{ q = "probe" }`],
     ["at.happyproto.registry.getVersion", GET_VERSION, `{ did = "${DID}", name = "probe", version = "1.1.0-beta.1" }`],
     ["at.happyproto.registry.resolveChannel", RESOLVE, `{ did = "${DID}", name = "probe", channel = "latest" }`],
+    ["at.happyproto.registry.getProject", GET_PROJECT, `{ actor = "pub.test", name = "blog" }`],
+    ["at.happyproto.registry.searchProjects", SEARCH, `{ type = "template", q = "blog" }`],
+    ["at.happyproto.registry.getVersion", GET_VERSION, `{ did = "${DID}", name = "blog", version = "1.0.0" }`],
   ];
   for (const [nsid, script, input] of cases) {
-    it(nsid, async () => {
+    it(`${nsid} ${input}`, async () => {
       await loaded;
       const setup = nsid.endsWith("resolveChannel")
         ? `__put("${at(DID, "software.release.status", "3kstatus4")}", "bafys4", { subject = "${VERSION_1}", status = "endOfSupport" })`
-        : "";
+        : BLOG + `\n__put("${at(DID, "software.release.status", "3kblogstatus")}", "bafyblogs", { subject = "${BLOG_VERSION}", status = "endOfSupport" })`;
       const { out } = query(script, input, { setup });
       expect(out.error).toBeUndefined();
       expect(() => lexicons.assertValidXrpcOutput(nsid, jsonToLex(realCids(out)))).not.toThrow();

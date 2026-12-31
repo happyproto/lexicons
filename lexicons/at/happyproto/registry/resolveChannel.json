@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "query",
-      "description": "The version a plugin's channel points at.",
+      "description": "The version a plugin's or template's channel points at.",
       "parameters": {
         "type": "params",
         "required": [

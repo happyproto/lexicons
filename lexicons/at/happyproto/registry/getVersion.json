@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "query",
-      "description": "One version of a plugin, by exact version, whatever its lifecycle state or availability.",
+      "description": "One version of a plugin or template, by exact version, whatever its lifecycle state or availability.",
       "parameters": {
         "type": "params",
         "required": [

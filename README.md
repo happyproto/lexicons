@@ -154,9 +154,11 @@ lua/com/happyproto/getMe.lua         # → xrpc.query:com.happyproto.getMe
 
 ## The plugin registry
 
-HappyView plugins are published as [`software.release`](https://release.software)
+HappyView plugins and templates are published as [`software.release`](https://release.software)
 records in the publisher's own repo, and `at.happyproto.registry.*` indexes
-them, copies their bytes and serves them to HappyView and hpy.
+them, copies their bytes, and serves them to HappyView and hpy. A project is a
+plugin or a template for good, by which sidecar it has, and `searchProjects`
+lists one kind at a time.
 
 ### Records
 
@@ -164,8 +166,9 @@ them, copies their bytes and serves them to HappyView and hpy.
 | --- | --- | --- |
 | `software.release.project` | `<name>` | the project |
 | `at.happyproto.registry.project` | `<name>` | the sidecar that makes the project a HappyView plugin: its plugin type, keywords, authors, security contacts, and a strongRef to its publication |
+| `at.happyproto.registry.template` | `<name>` | the sidecar that makes the project a HappyView template: its kind, keywords, authors, security contacts, and a strongRef to its publication. The indexer refuses it for a project that has a plugin sidecar, and the other way round |
 | `site.standard.publication` | TID | display name, description, link and icon; the sidecar pins it |
-| `software.release.manifest` | TID | carries exactly one `at.happyproto.plugin.v1` artifact: the `.wasm` package and `manifest.json` as blobs, banner and screenshots, and the plugin's facts |
+| `software.release.manifest` | TID | for a plugin, carries exactly one `at.happyproto.plugin.v1` artifact: the `.wasm` package and `manifest.json` as blobs, banner and screenshots, and the plugin's facts. For a template, exactly one `at.happyproto.template.v1` artifact: the `.tar.gz` package as a blob, screenshots, and the template's facts, its `templateId` the project's name |
 | `software.release.version` | `<name>:<version>` | pins a manifest by CID; may link a `site.standard.document` changelog |
 | `software.release.channel` | `<name>:<channel>` | `latest`, `beta` or `alpha` (its `name`), pinning a version by CID |
 | `software.release.status` | TID | a lifecycle event about a version or the project |
@@ -226,8 +229,8 @@ release the registry would skip is refused before it is written.
 
 | Procedure | Writes |
 | --- | --- |
-| `putProject` | the publication, the sidecar pinning it, and the project; afterwards the publication and the sidecar (`swapCid` guards the sidecar). It reads the pin from the caller's PDS, so a call made before the index catches up doesn't create a second publication, and it deletes a publication it created when the PDS answers that the sidecar write didn't land |
-| `publishRelease` | the manifest, the changelog document, the version, and the channel `track` names. Called again after a failure part-way, it reuses what was written and finishes (`resumed`) |
+| `putProject` | the publication, the sidecar pinning it (from `project` for a plugin, `template` for a template), and the project; afterwards the publication and the sidecar (`swapCid` guards the sidecar). It reads the pin from the caller's PDS, so a call made before the index catches up doesn't create a second publication, and it deletes a publication it created when the PDS answers that the sidecar write didn't land |
+| `publishRelease` | the manifest carrying `artifact` for a plugin or `template` for a template, the changelog document, the version, and the channel `track` names. Called again after a failure part-way, it reuses what was written and finishes (`resumed`) |
 | `promoteRelease` | a new version on an existing version's manifest, and optionally moves a channel to it |
 | `putStatus` | a status about one of the caller's versions or their project |
 | `repairReleaseRecords` | `HAPPYPROTO_DID` only: gives each of its own channel records without a `name` one, copied from `channel`, and counts any other required field its records lack. `dryRun`, the default, writes nothing |
@@ -238,8 +241,9 @@ release the registry would skip is refused before it is written.
 ### Queries
 
 `searchProjects`, `getProject`, `listVersions`, `getVersion`, `resolveChannel`
-and `getArtifact`, all anonymous. A version is `pending` until its package and
-manifest are copied and verified, then `available`; `deletedAtSource` once the
+and `getArtifact`, all anonymous. `searchProjects` lists plugins unless
+`type` is `template`. A version is `pending` until its package, and a plugin's
+manifest, are copied and verified, then `available`; `deletedAtSource` once the
 publisher deletes it or its manifest, though bytes already held stay served. `getArtifact` serves only bytes the registry
 holds for an indexed version or a cached icon, by CID or by version and kind,
 never a redirect to the publisher.
@@ -316,6 +320,7 @@ authority needs a TXT record naming the account whose repo holds it:
 | `_lexicon.plugin.happyproto.at` | `did=did:plc:mo7vq4jbioxwafy5zkcc3eux` |
 | `_lexicon.registry.happyproto.at` | `did=did:plc:mo7vq4jbioxwafy5zkcc3eux` |
 | `_lexicon.server.happyproto.at` | `did=did:plc:mo7vq4jbioxwafy5zkcc3eux` |
+| `_lexicon.template.happyproto.at` | `did=did:plc:mo7vq4jbioxwafy5zkcc3eux` |
 
 A new authority (`at.happyproto.<new>.*`) needs its own record. `dev.happyview.*`
 belongs to `@happyview.dev` (`did:plc:qneu5uamqs6cug7sjobbaexm`), so its
