@@ -19,12 +19,12 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 10000,
-              "default": 10000,
+              "default": 1000,
               "description": "The most sidecars this call reads."
             },
             "cursor": {
               "type": "string",
-              "description": "The cursor an earlier truncated call answered, from a run with the same dryRun."
+              "description": "The cursor an earlier truncated call answered, from a run with the same dryRun. It is not signed: a cursor made up skips the rows before it, and the run that finishes still marks the rows stamped, so pass only cursors this procedure answered."
             }
           }
         }

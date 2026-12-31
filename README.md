@@ -233,7 +233,7 @@ release the registry would skip is refused before it is written.
 | `publishRelease` | the manifest carrying `artifact` for a plugin or `template` for a template, the changelog document, the version, and the channel `track` names. Called again after a failure part-way, it reuses what was written and finishes (`resumed`) |
 | `promoteRelease` | a new version on an existing version's manifest, and optionally moves a channel to it |
 | `putStatus` | a status about one of the caller's versions or their project |
-| `backfillProjectState` | `HAPPYPROTO_DID` only: writes each project's `type`, `pluginType`, and `kind` onto its `projectState` row, for projects indexed before the indexers wrote them. Reads every stored sidecar, up to `limit` per call, answering a `cursor` to continue from when it stops early; writes only rows whose values change, and can be called again. A writing run that reaches the end writes the `projectStateStamped` mark, after which `searchProjects` filters `q` matches in its query. `dryRun`, the default, writes nothing |
+| `backfillProjectState` | `HAPPYPROTO_DID` only: writes each project's `type`, `pluginType`, and `kind` onto its `projectState` row, for projects indexed before the indexers wrote them. Reads every stored sidecar, up to `limit` (1,000 by default, 10,000 at most) per call, answering a `cursor` to continue from when it stops early (pass back only cursors it answered: they aren't signed); writes only rows whose values change, and can be called again. A writing run that reaches the end writes the `projectStateStamped` mark, after which `searchProjects` filters `q` matches in its query. `dryRun`, the default, writes nothing |
 | `repairReleaseRecords` | `HAPPYPROTO_DID` only: gives each of its own channel records without a `name` one, copied from `channel`, and counts any other required field its records lack. `dryRun`, the default, writes nothing |
 | `retryVersion` | nothing: `HAPPYPROTO_DID` only, it queues the blob copy again; for a version deleted at its source the copy keeps any blob still fetchable but never makes it `available` |
 
@@ -271,7 +271,8 @@ which stops resolving until it is written again), `at.happyproto.registry.change
 (`<did>:<name>:<version>`), and `at.happyproto.registry.meta` (`projectStateStamped`:
 written when a `backfillProjectState` run finishes writing every state row's
 `type`; until it exists, `searchProjects` reads `q` matches unfiltered and
-filters them after the read).
+filters them after the read. The mark is one-way: nothing removes it, and
+the indexers keep the rows stamped after it).
 
 ### Vendored lexicons
 

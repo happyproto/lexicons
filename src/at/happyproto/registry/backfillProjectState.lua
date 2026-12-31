@@ -19,11 +19,15 @@
 local db = require("happyview.db")
 
 local PAGE = 100
+local DEFAULT_LIMIT = 1000
 local MAX_LIMIT = 10000
 local KINDS = { "plugin", "template" }
 
 --- A run's place, as `<mode>:<kind index>:<page cursor>`. The mode keeps a
---- dry run's cursor from carrying a real run past rows it never wrote.
+--- dry run's cursor from carrying a real run past rows it never wrote. A
+--- cursor is not signed: one the caller makes up skips the rows before it,
+--- and the run that finishes still writes the mark, so only a cursor this
+--- procedure answered is passed back.
 local function encode(dry, kind_index, cursor)
   return (dry and "d" or "w") .. ":" .. kind_index .. ":" .. (cursor or "")
 end
@@ -56,7 +60,7 @@ function handle(input, ctx)
       .. (dry and "dry" or "writing") .. " run of this procedure answered")
   end
 
-  local limit = math.tointeger(tonumber(input.limit)) or MAX_LIMIT
+  local limit = math.tointeger(tonumber(input.limit)) or DEFAULT_LIMIT
   limit = math.max(1, math.min(limit, MAX_LIMIT))
 
   local sidecars, written, read = 0, 0, 0
