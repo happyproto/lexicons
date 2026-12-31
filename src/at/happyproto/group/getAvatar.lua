@@ -15,9 +15,9 @@ local function base64(s)
   local out = {}
   for i = 1, #s, 3 do
     local a, b, c = s:byte(i, i + 2)
-    local n = (a << 16) | ((b or 0) << 8) | (c or 0)
-    local function digit(shift) local d = (n >> shift) & 63 return B64:sub(d + 1, d + 1) end
-    out[#out + 1] = digit(18) .. digit(12) .. (b and digit(6) or "=") .. (c and digit(0) or "=")
+    local n = a * 65536 + (b or 0) * 256 + (c or 0)
+    local function digit(place) local d = math.floor(n / place) % 64 return B64:sub(d + 1, d + 1) end
+    out[#out + 1] = digit(262144) .. digit(4096) .. (b and digit(64) or "=") .. (c and digit(1) or "=")
   end
   return table.concat(out)
 end
