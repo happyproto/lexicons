@@ -163,6 +163,8 @@ function handle(input, ctx)
     end
   end
 
+  release.stamp_state(our_did, did, name)
+
   for _, entry in ipairs(listed(MANIFEST, function(e) return e.value.project == project_uri end)) do
     store(MANIFEST, entry, manifest_record_problem(our_did, did, entry.value))
   end

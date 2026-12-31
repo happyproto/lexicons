@@ -281,10 +281,36 @@ describe("the sidecar (at.happyproto.registry.project)", () => {
   });
 
   it("skips a replayed create without fetching again", () => {
-    const { out, calls } = index(SIDECAR_SCRIPT, event);
+    const stamped = projectState(`type = "plugin", pluginType = "interpreter",`);
+    const { out, calls } = index(SIDECAR_SCRIPT, event, { setup: stamped });
     expect(out).toBeNull();
     expect(jobs(calls)).toEqual([]);
     expect(writes(calls)).toEqual([]);
+  });
+
+  const stateWrites = (calls: any[]) =>
+    writes(calls).filter((w) => w.collection === "at.happyproto.registry.projectState").map((w) => w.body);
+
+  it("writes the project's type and plugin type onto its state once its project is stored", () => {
+    const { calls } = index(SIDECAR_SCRIPT, event, { setup: fresh + "\n" + projectState() });
+    expect(stateWrites(calls)).toEqual([expect.objectContaining({ type: "plugin", pluginType: "interpreter" })]);
+    // A replay onto a state row written before the type was kept writes it then.
+    const replay = index(SIDECAR_SCRIPT, event, { setup: projectState() });
+    expect(stateWrites(replay.calls)).toEqual([expect.objectContaining({ type: "plugin", pluginType: "interpreter" })]);
+  });
+
+  it("writes no type for a sidecar whose project isn't stored", () => {
+    const { calls } = index(SIDECAR_SCRIPT, event, { setup: fresh + "\n" + unindex(PROJECT_URI) });
+    expect(stateWrites(calls).filter((b) => b.type !== undefined)).toEqual([]);
+  });
+
+  it("clears the type when the sidecar is deleted", () => {
+    const stamped = projectState(`type = "plugin", pluginType = "interpreter",`);
+    const { calls } = index(SIDECAR_SCRIPT, { ...event, action: "delete", record: undefined }, { setup: stamped });
+    const last = stateWrites(calls).at(-1);
+    expect(last).toEqual(expect.objectContaining({ sidecarDeleted: true }));
+    expect(last.type).toBeUndefined();
+    expect(last.pluginType).toBeUndefined();
   });
 
   it("refuses an update that changes the plugin type, keeping the first", () => {
@@ -346,6 +372,13 @@ describe("software.release.project", () => {
     const { out, calls } = index(PROJECT_SCRIPT, event, { setup: noSidecar(DID, "probe") });
     expect(out).toBeNull();
     expect(jobs(calls)).toEqual([]);
+  });
+
+  it("writes the project's type onto its state when it stores the project", () => {
+    const { out, calls } = index(PROJECT_SCRIPT, event, { setup: unindex(PROJECT_URI) });
+    expect(out).toBe(true);
+    const state = writes(calls).filter((w) => w.collection === "at.happyproto.registry.projectState");
+    expect(state.map((w) => w.body)).toEqual([expect.objectContaining({ type: "plugin", pluginType: "interpreter" })]);
   });
 
   it("skips a record whose name is not its key", () => {
@@ -1025,6 +1058,14 @@ put("${M}", "bafyblogmanifest", ${manifest(P, TEMPLATE_ARTIFACT())})`;
     const { out, calls } = index(TEMPLATE_SCRIPT, sidecarEvent);
     expect(out).toBe(true);
     expect(jobs(calls).map((j) => j.job_type)).toEqual(["registry.fetch-publication", "registry.backfill-project"]);
+  });
+
+  it("writes the template's type and kind onto its state once its project is stored", () => {
+    const setup = `put("${P}", "bafyblog", { ["$type"] = "software.release.project", name = "${NAME}" })`;
+    const { calls } = index(TEMPLATE_SCRIPT, sidecarEvent, { setup });
+    const state = writes(calls).filter((w) => w.collection === "at.happyproto.registry.projectState");
+    expect(state.map((w) => w.body)).toEqual([expect.objectContaining({ type: "template", kind: "publishing" })]);
+    expect(state[0].body.pluginType).toBeUndefined();
   });
 
   it("refuses a template sidecar for a project that is a plugin", () => {

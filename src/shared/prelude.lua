@@ -2787,6 +2787,59 @@ function release.sidecar(did, name)
   return nil
 end
 
+--- Writes a project's `type`, `pluginType`, and `kind` onto its state row,
+--- which searchProjects filters on in its query. They are set only while the
+--- project is listed: its sidecar and its project record are both stored,
+--- and the sidecar isn't deleted. Otherwise all three are cleared, so a row
+--- for a sidecar with no project behind it never matches a filtered search.
+--- `known` gives what an indexer is about to store or has just withdrawn,
+--- which its row doesn't show yet: `{ kind, sidecar }` for a sidecar, or
+--- `{ project = true }` for a project; `dry` writes nothing. Writes only
+--- when a field changes, and answers whether it wrote, or would have.
+function release.stamp_state(our_did, did, name, known)
+  local db = require("happyview.db")
+  known = known or {}
+  local s, kind = known.sidecar, known.kind
+  if not kind then
+    local row
+    row, kind = release.sidecar(did, name)
+    s = row and row.record
+  end
+  local state = project_state(our_did, did, name) or {}
+  local listed = type(s) == "table" and not state.sidecarDeleted
+    and (known.project or db.get(uri_of(did, PROJECT, name)) ~= nil)
+  local want = {
+    type = listed and kind or nil,
+    pluginType = listed and kind == "plugin" and s.pluginType or nil,
+    kind = listed and kind == "template" and s.kind or nil,
+  }
+  if state.type == want.type and state.pluginType == want.pluginType and state.kind == want.kind then
+    return false
+  end
+  if known.dry then return true end
+  state.type, state.pluginType, state.kind = want.type, want.pluginType, want.kind
+  save_project_state(our_did, did, name, state)
+  return true
+end
+
+--- Where the registry keeps facts about its own index, written locally
+--- under HAPPYPROTO_DID like the state rows, and never registered.
+release.REGISTRY_META = "at.happyproto.registry.meta"
+release.STATE_STAMPED_KEY = "projectStateStamped"
+
+--- Whether a complete backfillProjectState run has written every state
+--- row's `type`, `pluginType`, and `kind`, so a search may filter on them.
+function release.state_stamped(our_did)
+  local db = require("happyview.db")
+  return db.get(uri_of(our_did, release.REGISTRY_META, release.STATE_STAMPED_KEY)) ~= nil
+end
+
+function release.mark_state_stamped(our_did)
+  local record = require("happyview.record")
+  record.save_local(release.REGISTRY_META, release.STATE_STAMPED_KEY,
+    { stampedAt = os.date("!%Y-%m-%dT%H:%M:%SZ") }, our_did)
+end
+
 --- The artifact type a manifest of a project of this kind carries.
 function release.artifact_type(kind)
   return kind == "template" and release.TEMPLATE_TYPE or ARTIFACT_TYPE
@@ -4019,6 +4072,7 @@ function release.index_sidecar(our_did, input, kind)
       local state = project_state(our_did, did, name) or {}
       state.sidecarDeleted = true
       save_project_state(our_did, did, name, state)
+      release.stamp_state(our_did, did, name)
       log.info("registry: sidecar deleted; the project takes no new releases", { did = did, name = name })
     end
     return nil
@@ -4044,13 +4098,13 @@ function release.index_sidecar(our_did, input, kind)
 
   local state = project_state(our_did, did, name)
   local revived = state and state.sidecarDeleted
-  -- A replayed cursor: the publication it pins is already being fetched.
-  if stored and not revived and same_value(stored.record, r) then return nil end
-
   if revived then
     state.sidecarDeleted = nil
     save_project_state(our_did, did, name, state)
   end
+  release.stamp_state(our_did, did, name, { kind = kind, sidecar = r })
+  -- A replayed cursor: the publication it pins is already being fetched.
+  if stored and not revived and same_value(stored.record, r) then return nil end
 
   jobs.create("registry.fetch-publication", {
     did = did, name = name, uri = r.publication.uri, cid = r.publication.cid,

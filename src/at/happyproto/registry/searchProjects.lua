@@ -7,21 +7,23 @@
 --
 -- Two paths. With `q`, display names and project names are matched and the
 -- answer is capped at `limit`, with no cursor, since it merges two queries.
--- Each match reads until it has `limit` projects that pass the filters, so
--- projects of another type or kind never crowd out the ones asked for.
 -- Without it every software.release.project row is paged, newest first.
 --
--- Both paths read only rows a stranger cannot make on their own: display
--- names come from the registry's own state rows, and projects are stored
--- only while a live sidecar exists, and only once both are written.
--- Paging sidecars instead would let an account that writes nothing but
--- sidecars fill every page every instance walks. The index's ranked
--- substring search can be scoped to neither, so it is not used.
+-- Both paths read only rows a stranger cannot make on their own: the
+-- registry's own state rows, whose `type` the indexers write only once both
+-- a live sidecar and its project are stored, and project rows, stored only
+-- while a live sidecar exists. Paging sidecars instead would let an account
+-- that writes nothing but sidecars fill every page every instance walks.
+-- The index's ranked substring search can be scoped to neither, so it is
+-- not used.
 --
--- A project row carries neither its kind nor its plugin type, so `type`,
--- `pluginType`, `kind`, and `retired` are applied to the page after it is
--- read: a filtered page can hold fewer than `limit` projects and still carry
--- a cursor.
+-- With `q`, once backfillProjectState has stamped every state row, `type`,
+-- `pluginType`, and `kind` are filters in the query, so only `retired` is
+-- applied after the read. Until then, each match reads state rows or
+-- project rows unfiltered, a bounded number of pages, until it has `limit`
+-- projects that pass the filters. A project row carries none of them, so
+-- without `q` all four are applied to the page after it is read: a filtered
+-- page can hold fewer than `limit` projects and still carry a cursor.
 
 local db = require("happyview.db")
 
@@ -48,17 +50,56 @@ end
 --- must not push true matches out of a page of `limit`.
 local WIDE = 100
 
+--- The views `view_of` answers for listed projects whose display name or
+--- project name contains `q`, ignoring case, the display names first, each
+--- project once, at most `limit` from each. Both read the registry's own
+--- state rows, filtered in the query on the `type`, `pluginType`, and
+--- `kind` the sidecar and project indexers write there, so projects of
+--- another type or kind never take a place in the read.
+local function matches(our_did, q, limit, filters, view_of)
+  local found, seen = {}, {}
+  local function add(did, name)
+    local key = tostring(did) .. ":" .. tostring(name)
+    if not is_did(did) or not is_project_name(name) or seen[key] then return false end
+    seen[key] = true
+    local view = view_of(did, name)
+    if not view then return false end
+    found[#found + 1] = view
+    return true
+  end
+  local body = like_body(q)
+  local read = q:find("[%%_\\]") and WIDE or limit
+
+  for _, field in ipairs({ "publication.name", "name" }) do
+    local query = db.records(PROJECT_STATE):did(our_did):where("type", "=", filters.type)
+    if filters.pluginType then query = query:where("pluginType", "=", filters.pluginType) end
+    if filters.kind then query = query:where("kind", "=", filters.kind) end
+    local page = query:where(field, "ilike", "%" .. body .. "%"):limit(read):run() or {}
+    local taken = 0
+    for _, e in ipairs(page.records or {}) do
+      local r = e.record
+      if taken >= limit then break end
+      if type(r) == "table" then
+        local text = field == "name" and r.name
+          or (type(r.publication) == "table" and r.publication.name or nil)
+        if contains(text, q) and add(r.did, r.name) then taken = taken + 1 end
+      end
+    end
+  end
+  return found
+end
+
 --- The most pages each match reads while looking for `limit` projects the
 --- caller wants, so a `q` that matches many projects of another type or
 --- kind still costs a bounded number of reads.
 local MAX_MATCH_PAGES = 5
 
---- The views `view_of` answers for projects whose display name or project
---- name contains `q`, ignoring case, the display names first, each project
---- once, at most `limit` from each. Each match keeps reading pages until it
---- has `limit` projects `view_of` wants, so projects it filters out never
---- take the place of ones it would answer.
-local function matches(our_did, q, limit, view_of)
+--- What `matches` answers, for a registry whose state rows are not all
+--- stamped with their type yet: nothing is filtered in the query, so each
+--- match keeps reading pages until it has `limit` projects `view_of` wants,
+--- and projects it filters out never take the place of ones it would
+--- answer.
+local function scanned_matches(our_did, q, limit, view_of)
   local found, seen = {}, {}
   local function add(did, name)
     local key = tostring(did) .. ":" .. tostring(name)
@@ -147,7 +188,11 @@ function handle(input, ctx)
 
   local projects, next_cursor = {}, nil
   if type(q) == "string" and q ~= "" then
-    for _, view in ipairs(matches(our_did, q, limit, view_of)) do
+    local filters = { type = project_type, pluginType = plugin_type, kind = template_kind }
+    local found = release.state_stamped(our_did)
+      and matches(our_did, q, limit, filters, view_of)
+      or scanned_matches(our_did, q, limit, view_of)
+    for _, view in ipairs(found) do
       if #projects < limit then projects[#projects + 1] = view end
     end
   else
