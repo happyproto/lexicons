@@ -577,6 +577,33 @@ describe("searchProjects", () => {
     expect(byName.out.projects.map((p: any) => p.name)).toEqual(["old"]);
   });
 
+  it("keeps reading past projects of another type, so they never crowd a q search's page", () => {
+    // Four templates whose names and display names match q, all indexed
+    // before probe's rows.
+    const templates = [1, 2, 3, 4]
+      .map((i) => {
+        const name = `probe-t${i}`;
+        const indexedAt = `2026-01-01T00:00:0${i}Z`;
+        const project = at(DID, "software.release.project", name);
+        return `
+__put("${project}", "bafyt", { name = "${name}" }, "${indexedAt}")
+__put("${at(DID, "at.happyproto.registry.template", name)}", "bafyts", {
+  project = "${project}",
+  publication = { uri = "${at(DID, "site.standard.publication", "3kpubaaaaaaaa")}", cid = "bafytp" },
+  authors = { { name = "Trezy" } }, security = { { email = "s@example.com" } },
+}, "${indexedAt}")
+__put("${at(HP, "at.happyproto.registry.projectState", `${DID}:${name}`)}", nil, {
+  did = "${DID}", name = "${name}", publication = { name = "Probe template ${i}" } }, "${indexedAt}")`;
+      })
+      .join("\n");
+    const plugins = query(SEARCH, `{ q = "probe", limit = 2 }`, { setup: templates }).out;
+    expect(plugins.projects.map((p: any) => p.name)).toEqual(["probe"]);
+    const one = query(SEARCH, `{ q = "probe", limit = 1 }`, { setup: templates }).out;
+    expect(one.projects.map((p: any) => p.name)).toEqual(["probe"]);
+    const found = query(SEARCH, `{ q = "probe", type = "template", limit = 2 }`, { setup: templates }).out;
+    expect(found.projects.map((p: any) => p.name)).toEqual(["probe-t1", "probe-t2"]);
+  });
+
   it("matches q only against a project's name", () => {
     // Every project's uri contains "release" and the publisher's DID.
     expect(query(SEARCH, `{ q = "release", includeRetired = true }`).out.projects).toEqual({});
@@ -629,7 +656,8 @@ describe("searchProjects", () => {
     expect(reads(calls)).toEqual([100, 100]);
     // Without a LIKE character each match reads only the requested size.
     const plain = query(SEARCH, `{ q = "Probe", limit = 1 }`, { setup: fuzz });
-    expect(reads(plain.calls)).toEqual([1, 1]);
+    expect(reads(plain.calls).every((n: number) => n === 1)).toBe(true);
+    expect(plain.out.projects.map((p: any) => p.name)).toEqual(["probe"]);
   });
 
   it("floors a fractional limit and keeps it within 1 to 100", () => {

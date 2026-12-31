@@ -7,6 +7,8 @@
 --
 -- Two paths. With `q`, display names and project names are matched and the
 -- answer is capped at `limit`, with no cursor, since it merges two queries.
+-- Each match reads until it has `limit` projects that pass the filters, so
+-- projects of another type or kind never crowd out the ones asked for.
 -- Without it every software.release.project row is paged, newest first.
 --
 -- Both paths read only rows a stranger cannot make on their own: display
@@ -46,44 +48,64 @@ end
 --- must not push true matches out of a page of `limit`.
 local WIDE = 100
 
---- `(did, name)` pairs whose display name or project name contains `q`,
---- ignoring case, the display names first, each project once, at most
---- `limit` from each.
-local function matches(our_did, q, limit)
+--- The most pages each match reads while looking for `limit` projects the
+--- caller wants, so a `q` that matches many projects of another type or
+--- kind still costs a bounded number of reads.
+local MAX_MATCH_PAGES = 5
+
+--- The views `view_of` answers for projects whose display name or project
+--- name contains `q`, ignoring case, the display names first, each project
+--- once, at most `limit` from each. Each match keeps reading pages until it
+--- has `limit` projects `view_of` wants, so projects it filters out never
+--- take the place of ones it would answer.
+local function matches(our_did, q, limit, view_of)
   local found, seen = {}, {}
   local function add(did, name)
     local key = tostring(did) .. ":" .. tostring(name)
-    if is_did(did) and is_project_name(name) and not seen[key] then
-      seen[key] = true
-      found[#found + 1] = { did = did, name = name }
-      return true
-    end
-    return false
+    if not is_did(did) or not is_project_name(name) or seen[key] then return false end
+    seen[key] = true
+    local view = view_of(did, name)
+    if not view then return false end
+    found[#found + 1] = view
+    return true
   end
   local body = like_body(q)
   local read = q:find("[%%_\\]") and WIDE or limit
 
-  local taken = 0
-  local by_display = db.records(PROJECT_STATE):did(our_did)
-    :where("publication.name", "ilike", "%" .. body .. "%"):limit(read):run() or {}
-  for _, e in ipairs(by_display.records or {}) do
-    local r = e.record
-    if taken < limit and type(r) == "table" and type(r.publication) == "table"
-      and contains(r.publication.name, q) and add(r.did, r.name) then
-      taken = taken + 1
+  local function scan(start, pick)
+    local taken, cursor = 0, nil
+    for _ = 1, MAX_MATCH_PAGES do
+      local query = start():limit(read)
+      if cursor then query = query:cursor(cursor) end
+      local page = query:run() or {}
+      local rows = page.records or {}
+      for _, e in ipairs(rows) do
+        if taken >= limit then return end
+        local did, name = pick(e)
+        if did and add(did, name) then taken = taken + 1 end
+      end
+      cursor = page.cursor
+      if taken >= limit or not cursor or #rows == 0 then return end
     end
   end
 
-  taken = 0
+  scan(function()
+    return db.records(PROJECT_STATE):did(our_did):where("publication.name", "ilike", "%" .. body .. "%")
+  end, function(e)
+    local r = e.record
+    if type(r) == "table" and type(r.publication) == "table" and contains(r.publication.name, q) then
+      return r.did, r.name
+    end
+  end)
   -- A project's name is its record key, and the indexer stores only a
   -- record whose `name` is its key.
-  local by_name = db.records(PROJECT):where("name", "ilike", "%" .. body .. "%"):limit(read):run() or {}
-  for _, e in ipairs(by_name.records or {}) do
-    if taken < limit and type(e.record) == "table" and e.record.name == e.rkey
-      and contains(e.rkey, q) and add(e.did, e.rkey) then
-      taken = taken + 1
+  scan(function()
+    return db.records(PROJECT):where("name", "ilike", "%" .. body .. "%")
+  end, function(e)
+    if type(e.record) == "table" and e.record.name == e.rkey and contains(e.rkey, q) then
+      return e.did, e.rkey
     end
-  end
+  end)
   return found
 end
 
@@ -99,33 +121,34 @@ function handle(input, ctx)
   local plugin_type = param(input.pluginType)
   local template_kind = param(input.kind)
   local q = input.q
-  local searching = type(q) == "string" and q ~= ""
-
-  local candidates, next_cursor = {}, nil
-  if searching then
-    candidates = matches(our_did, q, limit)
-  else
-    local query = db.records(PROJECT):sort("indexed_at", "desc"):limit(limit)
-    if cursor then query = query:cursor(cursor) end
-    local page = query:run() or {}
-    for _, e in ipairs(page.records or {}) do
-      candidates[#candidates + 1] = { did = e.did, name = e.rkey }
-    end
-    next_cursor = page.cursor
-  end
 
   local handles = {}
-  local projects = {}
-  for _, c in ipairs(candidates) do
-    if handles[c.did] == nil then handles[c.did] = handle_for(c.did) or false end
-    local view = is_did(c.did) and is_project_name(c.name)
-      and project_view(our_did, c.did, c.name, handles[c.did]) or nil
+  local function view_of(did, name)
+    if not is_did(did) or not is_project_name(name) then return nil end
+    if handles[did] == nil then handles[did] = handle_for(did) or false end
+    local view = project_view(our_did, did, name, handles[did])
     local wanted = view
       and view.type == project_type
       and (plugin_type == nil or view.pluginType == plugin_type)
       and (template_kind == nil or view.kind == template_kind)
       and (include_retired or view.lifecycle.state ~= "retired")
-    if wanted and #projects < limit then projects[#projects + 1] = view end
+    return wanted and view or nil
+  end
+
+  local projects, next_cursor = {}, nil
+  if type(q) == "string" and q ~= "" then
+    for _, view in ipairs(matches(our_did, q, limit, view_of)) do
+      if #projects < limit then projects[#projects + 1] = view end
+    end
+  else
+    local query = db.records(PROJECT):sort("indexed_at", "desc"):limit(limit)
+    if cursor then query = query:cursor(cursor) end
+    local page = query:run() or {}
+    for _, e in ipairs(page.records or {}) do
+      local view = view_of(e.did, e.rkey)
+      if view and #projects < limit then projects[#projects + 1] = view end
+    end
+    next_cursor = page.cursor
   end
 
   return { projects = json.to_array(projects), cursor = next_cursor }
