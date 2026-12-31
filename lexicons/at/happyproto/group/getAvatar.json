@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "query",
-      "description": "A group's avatar image, for a member. The avatar lives in the group's meta space, which its host serves only to members, so it is read as the caller and kept by CID. Membership is checked on every call. Only raster images of up to 1 MiB are served. The output encoding is `*/*`, as com.atproto.sync.getBlob's is. Needs a sign-in that can read the group's org.atgrp.members and org.atgrp.meta spaces. Customers only.",
+      "description": "A group's avatar image, for a member. The avatar lives in the group's meta space, which its host serves only to members, so it is read as the caller on every call, after checking membership. Only PNG, JPEG, GIF, WebP, and AVIF images of up to 1 MiB are served. The output encoding is `*/*`, as com.atproto.sync.getBlob's is. Needs a sign-in that can read the group's org.atgrp.members and org.atgrp.meta spaces. Customers only.",
       "parameters": {
         "type": "params",
         "required": [

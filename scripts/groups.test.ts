@@ -633,12 +633,10 @@ describe("group.discover", () => {
   });
 });
 
-const AVATAR_CID = "bafkreiavatar";
+const OTHER_GROUP = "did:plc:othergroup";
 const avatarStub = ({
   member = "true",
-  card = `{ did = "${GROUP}", avatar = { ["$type"] = "blob", ref = { ["$link"] = "${AVATAR_CID}" }, mimeType = "image/png", size = 4 } }`,
-  avatar = `{ cid = "${AVATAR_CID}", mime_type = "image/png", size = 4, bytes = { ["$bytes"] = "iVBORw" } }`,
-  held = "nil",
+  avatar = `{ cid = "bafkreiavatar", mime_type = "image/png", size = 4, bytes = { ["$bytes"] = "iVBORw" } }`,
 } = {}) => `
 package.preload["happyview.groups"] = function()
   return {
@@ -646,82 +644,54 @@ package.preload["happyview.groups"] = function()
       __calls[#__calls + 1] = { fn = "is_member", group = group, did = did }
       return ${member}
     end,
-    group = function(group)
-      __calls[#__calls + 1] = { fn = "group", group = group }
-      return ${card}
-    end,
     avatar = function(group)
       __calls[#__calls + 1] = { fn = "avatar", group = group }
       return ${avatar}
     end,
   }
-end
-package.preload["happyview.blobs"] = function()
-  return {
-    stat = function(cid)
-      __calls[#__calls + 1] = { fn = "stat", cid = cid }
-      return ${held}
-    end,
-    put = function(bytes, mime_type)
-      __calls[#__calls + 1] = { fn = "put", mime_type = mime_type }
-      return "${AVATAR_CID}"
-    end,
-  }
 end`;
-const AVATAR_FNS = ["is_member", "group", "avatar", "stat", "put"];
-const called = (calls: any[]) => calls.map((c) => c.fn).filter((fn) => AVATAR_FNS.includes(fn));
-const AVATAR_REF = { $type: "blob", ref: { $link: AVATAR_CID }, mimeType: "image/png", size: 4 };
+const AVATAR_FNS = ["is_member", "avatar"];
+const called = (calls: any[]) => calls.filter((c) => AVATAR_FNS.includes(c.fn)).map((c) => `${c.fn} ${c.group}`);
 
 describe("group.getAvatar", () => {
-  it("reads a member's group avatar as them and keeps it by CID", () => {
+  it("reads a member's group avatar as them and serves its bytes", () => {
     const { out, calls } = run("group/getAvatar", `{ did = "${GROUP}" }`, {}, avatarStub());
-    expect(out).toEqual(AVATAR_REF);
-    expect(called(calls)).toEqual(["is_member", "group", "stat", "avatar", "put"]);
-    expect(calls.find((c) => c.fn === "is_member")).toMatchObject({ group: GROUP, did: "did:plc:alice" });
+    expect(out).toEqual({ $bytes: "iVBORw", mimeType: "image/png" });
+    expect(called(calls)).toEqual([`is_member ${GROUP}`, `avatar ${GROUP}`]);
+    expect(calls.find((c) => c.fn === "is_member")).toMatchObject({ did: "did:plc:alice" });
   });
 
-  it("serves a kept avatar without reading it again, after checking membership", () => {
-    const { out, calls } = run(
-      "group/getAvatar",
-      `{ did = "${GROUP}" }`,
-      {},
-      avatarStub({ held: `{ cid = "${AVATAR_CID}", mime_type = "image/png", size = 4 }` }),
-    );
-    expect(out).toEqual(AVATAR_REF);
-    expect(called(calls)).toEqual(["is_member", "group", "stat"]);
+  it("reads each group's avatar from that group, every time", () => {
+    const first = run("group/getAvatar", `{ did = "${GROUP}" }`, {}, avatarStub());
+    const second = run("group/getAvatar", `{ did = "${OTHER_GROUP}" }`, {}, avatarStub());
+    expect(called(first.calls)).toEqual([`is_member ${GROUP}`, `avatar ${GROUP}`]);
+    expect(called(second.calls)).toEqual([`is_member ${OTHER_GROUP}`, `avatar ${OTHER_GROUP}`]);
   });
 
-  it("reads again when what's kept under the CID isn't a raster image", () => {
-    const { out, calls } = run(
-      "group/getAvatar",
-      `{ did = "${GROUP}" }`,
-      {},
-      avatarStub({ held: `{ cid = "${AVATAR_CID}", mime_type = "application/octet-stream", size = 4 }` }),
-    );
-    expect(out).toEqual(AVATAR_REF);
-    expect(called(calls)).toContain("avatar");
-  });
-
-  it("is NotFound for a non-member, without touching the avatar or the store", () => {
-    for (const member of ["false", `error("NOT_AUTHORIZED: refused")`]) {
-      const { out, calls } = run("group/getAvatar", `{ did = "${GROUP}" }`, {}, avatarStub({ member }));
-      expect(out.error).toBe("NotFound");
-      expect(called(calls)).toEqual(["is_member"]);
+  it("encodes bytes that arrive as text", () => {
+    for (const [text, base64] of [["Man", "TWFu"], ["Ma", "TWE="], ["M", "TQ=="]]) {
+      const avatar = `{ cid = "bafkreiavatar", mime_type = "image/gif", size = ${text.length}, bytes = "${text}" }`;
+      expect(run("group/getAvatar", `{ did = "${GROUP}" }`, {}, avatarStub({ avatar })).out).toEqual({ $bytes: base64, mimeType: "image/gif" });
     }
   });
 
-  it("is NotFound without an avatar, or when the host's differs from the card's", () => {
-    const none = run("group/getAvatar", `{ did = "${GROUP}" }`, {}, avatarStub({ card: `{ did = "${GROUP}" }` }));
-    expect(none.out.error).toBe("NotFound");
-    expect(called(none.calls)).not.toContain("avatar");
+  it("is NotFound for a non-member, without reading the avatar", () => {
+    for (const member of ["false", `error("NOT_AUTHORIZED: refused")`]) {
+      const { out, calls } = run("group/getAvatar", `{ did = "${GROUP}" }`, {}, avatarStub({ member }));
+      expect(out.error).toBe("NotFound");
+      expect(called(calls)).toEqual([`is_member ${GROUP}`]);
+    }
+  });
+
+  it("is NotFound without an avatar, or for an image type it doesn't serve", () => {
     for (const avatar of [
       "nil",
-      `{ cid = "bafkreiother", mime_type = "image/png", size = 4, bytes = "x" }`,
-      `{ cid = "${AVATAR_CID}", mime_type = "image/svg+xml", size = 4, bytes = "x" }`,
+      `error("PDS_ERROR: down")`,
+      `{ cid = "bafkreiavatar", mime_type = "image/svg+xml", size = 4, bytes = "x" }`,
+      `{ cid = "bafkreiavatar", mime_type = "image/bmp", size = 4, bytes = "x" }`,
+      `{ cid = "bafkreiavatar", mime_type = "image/png", size = 4 }`,
     ]) {
-      const { out, calls } = run("group/getAvatar", `{ did = "${GROUP}" }`, {}, avatarStub({ avatar }));
-      expect(out.error).toBe("NotFound");
-      expect(called(calls)).not.toContain("put");
+      expect(run("group/getAvatar", `{ did = "${GROUP}" }`, {}, avatarStub({ avatar })).out.error).toBe("NotFound");
     }
   });
 
