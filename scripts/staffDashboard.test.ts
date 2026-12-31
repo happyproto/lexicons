@@ -176,7 +176,7 @@ const ACCOUNT = {
   orgs: [{ did: ORG, handle: "team.example", name: "Team", status: "connected", roles: ["admin"], confirmed: true, projects: 1 }],
   projects: [
     { ...PROJECT, owner_did: "did:plc:alicegroup", billing_status: "none", comped: false, created_at: "2026-11-01T12:00:00Z" },
-    { ...PROJECT, id: "a0000000-0000-4000-8000-000000000002", slug: "team-app", owner_did: ORG, org: ORG, member_only: true, billing_status: "active", comped: true, created_at: null },
+    { ...PROJECT, id: "a0000000-0000-4000-8000-000000000002", slug: "team-app", owner_did: ORG, org: ORG, org_handle: "team.example", member_only: true, billing_status: "active", comped: true, created_at: null },
   ],
   deleted_projects: [{ id: "a0000000-0000-4000-8000-000000000003", slug: "old-app", deleted_at: "2026-12-20T00:00:00Z", purge_after: "2027-01-19T00:00:00Z" }],
   capacity_wait: { plan: "large", kind: "create", queued_at: "2026-12-26T00:00:00Z", notified: false },
@@ -362,7 +362,7 @@ describe("staff dashboard scripts", () => {
 
   it("listAccounts maps each customer and their projects", () => {
     const body = {
-      accounts: [{ did: "did:plc:alice", email: null, email_confirmed: null, cohort: "closed_beta", created_at: "2026-11-01T12:00:00Z", suspended: false, billing_status: null, billing_model: "account", billing_lapsed: false, hold_reason: null, orgs: 1, projects: [PROJECT, { ...PROJECT, slug: "alice-two", billing_status: "past_due" }] }],
+      accounts: [{ did: "did:plc:alice", email: null, email_confirmed: null, cohort: "closed_beta", created_at: "2026-11-01T12:00:00Z", suspended: false, billing_status: null, billing_model: "account", billing_lapsed: false, hold_reason: null, orgs: 1, projects: [PROJECT, { ...PROJECT, slug: "team-app", billing_status: "past_due", org: ORG, org_name: "Team", org_handle: "team.example", member_only: true }] }],
       truncated: false,
     };
     const { out } = run("listAccounts", {}, { "/v1/admin/accounts": { body } });
@@ -370,8 +370,8 @@ describe("staff dashboard scripts", () => {
     expect(out.accounts[0].billingStatus).toBe("none");
     expect(out.accounts[0].email).toBeUndefined();
     expect(out.accounts[0].billingLapsed).toBe(false);
-    expect(out.accounts[0].projects[0]).toEqual({ id: ID, slug: "alice-app", observedState: "running", plan: "small", host: "tenant-1" });
-    expect(out.accounts[0].projects[1].billingStatus).toBe("past_due");
+    expect(out.accounts[0].projects[0]).toEqual({ id: ID, slug: "alice-app", observedState: "running", plan: "small", host: "tenant-1", memberOnly: false });
+    expect(out.accounts[0].projects[1]).toMatchObject({ billingStatus: "past_due", org: ORG, orgName: "Team", orgHandle: "team.example", memberOnly: true });
   });
 
   it("listOrgs maps each organization and drops malformed ones", () => {
@@ -403,7 +403,7 @@ describe("staff dashboard scripts", () => {
     const before = run("getCustomer", { did: "did:plc:alice" }, { [path]: { body: { account: older } } }).out;
     valid("getCustomer", before);
     expect([before.billingStatus, before.billingLapsed, before.billingProfile]).toEqual([undefined, undefined, undefined]);
-    expect(out.projects[1].org).toBe(ORG);
+    expect(out.projects[1]).toMatchObject({ org: ORG, orgHandle: "team.example" });
     expect(out.projects.map((p: { memberOnly: boolean }) => p.memberOnly)).toEqual([false, true]);
     expect(out.capacityWait).toEqual({ plan: "large", kind: "create", queuedAt: "2026-12-26T00:00:00Z", notified: false });
     expect(run("getCustomer", { did: "nope" }, {}).out.error).toBe("InvalidRequest");

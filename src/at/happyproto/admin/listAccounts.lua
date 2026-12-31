@@ -1,7 +1,7 @@
 -- at.happyproto.admin.listAccounts
 --
--- Every customer, newest first, with the projects they run: their personal
--- group's and those of each org they're an admin of. From the provisioner's
+-- Every customer, newest first, with the projects they reach: their personal
+-- group's and those of each org they're in. From the provisioner's
 -- /v1/admin/accounts. Staff only. Emails are passed on only to staff, as
 -- admin.getFleet passes them.
 
@@ -31,6 +31,9 @@ local function project(p)
     host = text_or_nil(p.host),
     billingStatus = text_or_nil(p.billing_status),
     org = text_or_nil(p.org),
+    orgName = text_or_nil(p.org_name),
+    orgHandle = text_or_nil(p.org_handle),
+    memberOnly = p.member_only == true,
   }
 end
 
