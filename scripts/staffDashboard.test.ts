@@ -267,6 +267,7 @@ const COLLECTION = {
   nsid: "app.example.post",
   hour: "2026-12-27T10:00:00Z",
   records: 1600,
+  repos: 160,
   subscribers: 2,
   crawl: "done",
   configured: true,
@@ -276,7 +277,7 @@ const COLLECTION = {
   growth_per_day: 85.5,
   trend: [
     { day: "2026-12-20", records: 1000 },
-    { day: "2026-12-27", records: 1600, subscribers: 2, crawl: "done" },
+    { day: "2026-12-27", records: 1600, repos: 160, subscribers: 2, crawl: "done" },
   ],
   projects: {
     hour: "2026-12-27T10:00:00Z",
@@ -492,11 +493,12 @@ describe("staff dashboard scripts", () => {
       hour: "2026-12-27T10:00:00Z",
       total_records: 2000,
       database_bytes: 2000000,
-      collections: [{ nsid: "app.example.post", records: 1600, subscribers: 2, crawl: "done", configured: true, growth_7d: 600, estimated_bytes: 1600000, trend: [{ day: "2026-12-20", records: 1000 }, { day: "bad" }] }],
+      collections: [{ nsid: "app.example.post", records: 1600, repos: 160, subscribers: 2, crawl: "done", configured: true, growth_7d: 600, estimated_bytes: 1600000, trend: [{ day: "2026-12-20", records: 1000 }, { day: "bad" }] }],
     };
     const { out } = run("listCollections", {}, { "/v1/admin/collections": { body } });
     valid("listCollections", out);
     expect(out.collections[0].growth7d).toBe(600);
+    expect(out.collections[0].repos).toBe(160);
     expect(out.collections[0].trend).toEqual([{ day: "2026-12-20", records: 1000 }]);
   });
 
@@ -506,7 +508,8 @@ describe("staff dashboard scripts", () => {
     valid("getCollection", out);
     expect(out.collection.shareBasisPoints).toBe(8000);
     expect(out.collection.growthPerDay).toBe(86);
-    expect(out.collection.trend[1]).toEqual({ day: "2026-12-27", records: 1600, subscribers: 2, crawl: "done" });
+    expect(out.collection.repos).toBe(160);
+    expect(out.collection.trend[1]).toEqual({ day: "2026-12-27", records: 1600, repos: 160, subscribers: 2, crawl: "done" });
     expect(out.collection.projects.items[0].org).toEqual({ handle: "team.example", name: "Team" });
     expect(run("getCollection", { nsid: "not an nsid" }, {}).out.error).toBe("InvalidRequest");
   });
