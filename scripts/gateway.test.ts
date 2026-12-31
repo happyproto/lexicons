@@ -1333,3 +1333,28 @@ put("${BLOG_SIDECAR}", "bafyblogsidecar", {
     expect(bad.out).toMatchObject({ error: "InvalidRecord", message: expect.stringContaining("package") });
   });
 });
+
+describe("plugin writes are unchanged by template support", () => {
+  it("putProject writes a plugin sidecar with exactly the plugin fields, and no kind", () => {
+    const r = call(PUT_PROJECT, PROJECT_INPUT(`template = nil,`, `kind = "publishing",`), { setup: NO_PROJECT });
+    const sidecar = writes(r.calls).find((c) => c.collection === "at.happyproto.registry.project");
+    expect(Object.keys(sidecar.body).sort()).toEqual(
+      ["$type", "authors", "keywords", "pluginType", "project", "publication", "security"],
+    );
+    expect(writes(r.calls).find((c) => c.collection === "site.standard.publication").body.url)
+      .toBe(`https://happyproto.at/plugins/${DID}/probe`);
+  });
+
+  it("publishRelease writes the sent artifact with only its $type added", () => {
+    const r = call(PUBLISH, RELEASE("", artifact(`license = "Apache-2.0",`)));
+    const manifest = writes(r.calls).find((c) => c.collection === "software.release.manifest");
+    expect(manifest.body).toEqual({
+      $type: "software.release.manifest",
+      project: PROJECT_URI,
+      artifacts: [expect.objectContaining({ $type: "at.happyproto.plugin.v1", license: "Apache-2.0" })],
+    });
+    expect(Object.keys(manifest.body.artifacts[0]).sort()).toEqual(
+      ["$type", "apiVersion", "capabilities", "fileExtensions", "languageId", "license", "manifest", "package", "pluginType", "sections"],
+    );
+  });
+});
