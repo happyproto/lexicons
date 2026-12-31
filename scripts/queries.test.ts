@@ -604,6 +604,33 @@ __put("${at(HP, "at.happyproto.registry.projectState", `${DID}:${name}`)}", nil,
     expect(found.projects.map((p: any) => p.name)).toEqual(["probe-t1", "probe-t2"]);
   });
 
+  it("checks a project's kind before building its view", () => {
+    // Eve's templates match q; a plugin search resolves no identity for them.
+    const templates = [1, 2, 3]
+      .map((i) => {
+        const name = `probe-e${i}`;
+        const indexedAt = `2026-01-01T00:00:0${i}Z`;
+        const project = at(EVE, "software.release.project", name);
+        return `
+__put("${project}", "bafye", { name = "${name}" }, "${indexedAt}")
+__put("${at(EVE, "at.happyproto.registry.template", name)}", "bafyes", {
+  project = "${project}",
+  publication = { uri = "${at(EVE, "site.standard.publication", "3kpubaaaaaaaa")}", cid = "bafyep" },
+  authors = { { name = "Eve" } }, security = { { email = "e@example.com" } },
+}, "${indexedAt}")
+__put("${at(HP, "at.happyproto.registry.projectState", `${EVE}:${name}`)}", nil, {
+  did = "${EVE}", name = "${name}", publication = { name = "Probe ${i}" } }, "${indexedAt}")`;
+      })
+      .join("\n");
+    const resolved = (calls: any[]) => calls.filter((c) => c.fn === "resolve_identity").map((c) => c.actor);
+    const plugins = query(SEARCH, `{ q = "probe" }`, { setup: templates });
+    expect(plugins.out.projects.map((p: any) => p.name)).toEqual(["probe"]);
+    expect(resolved(plugins.calls)).not.toContain(EVE);
+    const found = query(SEARCH, `{ q = "probe", type = "template" }`, { setup: templates });
+    expect(found.out.projects.map((p: any) => p.name)).toEqual(["probe-e1", "probe-e2", "probe-e3"]);
+    expect(resolved(found.calls)).toContain(EVE);
+  });
+
   it("matches q only against a project's name", () => {
     // Every project's uri contains "release" and the publisher's DID.
     expect(query(SEARCH, `{ q = "release", includeRetired = true }`).out.projects).toEqual({});

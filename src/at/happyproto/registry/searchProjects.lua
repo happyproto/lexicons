@@ -125,6 +125,16 @@ function handle(input, ctx)
   local handles = {}
   local function view_of(did, name)
     if not is_did(did) or not is_project_name(name) then return nil end
+    -- The sidecar says the kind, and the plugin type or template kind, in a
+    -- read or two, so a project the filters leave out never pays for its
+    -- view or its publisher's identity.
+    local sidecar, kind = release.sidecar(did, name)
+    local s = sidecar and sidecar.record
+    if kind ~= project_type or type(s) ~= "table"
+      or (plugin_type ~= nil and s.pluginType ~= plugin_type)
+      or (template_kind ~= nil and s.kind ~= template_kind) then
+      return nil
+    end
     if handles[did] == nil then handles[did] = handle_for(did) or false end
     local view = project_view(our_did, did, name, handles[did])
     local wanted = view
