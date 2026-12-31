@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "procedure",
-      "description": "Write each project's type, plugin type, and template kind onto the registry's state rows, which searchProjects filters on, for projects indexed before the indexers wrote them. Reads every stored plugin and template sidecar. Only the registry's own account may call this. A dry run, the default, writes nothing and answers the same counts. A call can be made again: a row that already holds the right values is left alone.",
+      "description": "Write each project's type, plugin type, and template kind onto the registry's state rows, which searchProjects filters on, for projects indexed before the indexers wrote them. Reads every stored plugin and template sidecar, up to `limit` per call; a call that stops early answers a cursor the next one continues from. A writing run that reaches the end, alone or as the last of a chain of cursors, marks the state rows stamped, and searchProjects filters `q` matches on them from then on. Only the registry's own account may call this. A dry run, the default, writes nothing and answers the same counts. A call can be made again: a row that already holds the right values is left alone.",
       "input": {
         "encoding": "application/json",
         "schema": {
@@ -14,6 +14,17 @@
               "type": "boolean",
               "default": true,
               "description": "Count what would change without writing. Pass false to write."
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000,
+              "default": 10000,
+              "description": "The most sidecars this call reads."
+            },
+            "cursor": {
+              "type": "string",
+              "description": "The cursor an earlier truncated call answered, from a run with the same dryRun."
             }
           }
         }
@@ -38,7 +49,11 @@
             },
             "truncated": {
               "type": "boolean",
-              "description": "Whether a sidecar collection had more rows than one call reads. Calling again continues with what is left unwritten."
+              "description": "Whether the call stopped at `limit` before reading every sidecar. Its rows are not all stamped yet, and the stamped mark is not written."
+            },
+            "cursor": {
+              "type": "string",
+              "description": "Where the next call continues, when truncated."
             }
           }
         }
@@ -51,6 +66,10 @@
         {
           "name": "NotConfigured",
           "description": "The registry has no identity configured. An operator problem, not a caller's."
+        },
+        {
+          "name": "InvalidRequest",
+          "description": "The cursor is not one this procedure answered for a run with the same dryRun."
         },
         {
           "name": "Forbidden",

@@ -39,6 +39,9 @@ const DOCUMENT_URI = at(DID, "site.standard.document", "3kchangelog");
 const OLD_PROJECT_URI = at(DID, "software.release.project", "old");
 const state = (rkey: string) => at(HP, "at.happyproto.registry.versionState", `${DID}:${rkey}`);
 const PROJECT_STATE_URI = at(HP, "at.happyproto.registry.projectState", `${DID}:probe`);
+// A complete backfillProjectState run's mark, after which q searches filter in their query.
+const MARKED = `
+__put("${at(HP, "at.happyproto.registry.meta", "projectStateStamped")}", nil, { stampedAt = "2026-01-01T00:00:00Z" })`;
 const CHANGELOG_URI = at(HP, "at.happyproto.registry.changelogCache", `${DID}:probe:1.0.0`);
 
 const CIDS = {
@@ -582,6 +585,33 @@ describe("searchProjects", () => {
     expect(byName.out.projects.map((p: any) => p.name)).toEqual(["old"]);
   });
 
+  it("before the rows are marked stamped, keeps reading past projects of another type, so they never crowd a q search's page", () => {
+    // Four templates whose names and display names match q, all indexed
+    // before probe's rows.
+    const templates = [1, 2, 3, 4]
+      .map((i) => {
+        const name = `probe-t${i}`;
+        const indexedAt = `2026-01-01T00:00:0${i}Z`;
+        const project = at(DID, "software.release.project", name);
+        return `
+__put("${project}", "bafyt", { name = "${name}" }, "${indexedAt}")
+__put("${at(DID, "at.happyproto.registry.template", name)}", "bafyts", {
+  project = "${project}",
+  publication = { uri = "${at(DID, "site.standard.publication", "3kpubaaaaaaaa")}", cid = "bafytp" },
+  authors = { { name = "Trezy" } }, security = { { email = "s@example.com" } },
+}, "${indexedAt}")
+__put("${at(HP, "at.happyproto.registry.projectState", `${DID}:${name}`)}", nil, {
+  did = "${DID}", name = "${name}", publication = { name = "Probe template ${i}" } }, "${indexedAt}")`;
+      })
+      .join("\n");
+    const plugins = query(SEARCH, `{ q = "probe", limit = 2 }`, { setup: templates }).out;
+    expect(plugins.projects.map((p: any) => p.name)).toEqual(["probe"]);
+    const one = query(SEARCH, `{ q = "probe", limit = 1 }`, { setup: templates }).out;
+    expect(one.projects.map((p: any) => p.name)).toEqual(["probe"]);
+    const found = query(SEARCH, `{ q = "probe", type = "template", limit = 2 }`, { setup: templates }).out;
+    expect(found.projects.map((p: any) => p.name)).toEqual(["probe-t1", "probe-t2"]);
+  });
+
   it("filters a q search by type in its query, so other types never crowd its page", () => {
     // Four templates whose names and display names match q, all indexed
     // before probe's rows.
@@ -600,7 +630,7 @@ __put("${at(DID, "at.happyproto.registry.template", name)}", "bafyts", {
 __put("${at(HP, "at.happyproto.registry.projectState", `${DID}:${name}`)}", nil, {
   did = "${DID}", name = "${name}", type = "template", publication = { name = "Probe template ${i}" } }, "${indexedAt}")`;
       })
-      .join("\n");
+      .join("\n") + MARKED;
     const plugins = query(SEARCH, `{ q = "probe", limit = 2 }`, { setup: templates }).out;
     expect(plugins.projects.map((p: any) => p.name)).toEqual(["probe"]);
     const one = query(SEARCH, `{ q = "probe", limit = 1 }`, { setup: templates }).out;
@@ -1289,6 +1319,8 @@ for _, uri in ipairs({ "${PROJECT_STATE_URI}", "${at(HP, "at.happyproto.registry
 end`;
   const stateWrites = (calls: any[]) =>
     calls.filter((c) => c.fn === "save_local" && c.collection === "at.happyproto.registry.projectState");
+  const marks = (calls: any[]) =>
+    calls.filter((c) => c.fn === "save_local" && c.collection === "at.happyproto.registry.meta").map((c) => c.rkey);
 
   it("is only for the registry's own account", () => {
     const r = query(BACKFILL_STATE, `{ dryRun = false }`, {
@@ -1305,23 +1337,68 @@ end`;
     expect(stateWrites(r.calls)).toEqual([]);
   });
 
-  it("writes each project's type, so a q search finds it, and a second call writes nothing", () => {
+  it("a q search reads unfiltered until the state rows are marked stamped, then filters in its query", () => {
+    expect(query(SEARCH, `{ q = "probe" }`, { setup: UNSTAMPED }).out.projects.map((p: any) => p.name)).toEqual([
+      "probe",
+    ]);
+    expect(query(SEARCH, `{ q = "probe" }`, { setup: UNSTAMPED + MARKED }).out.projects).toEqual({});
+  });
+
+  it("writes each project's type and marks the rows stamped, and a second call writes nothing", () => {
     const setup = UNSTAMPED + "\n" + BLOG;
-    expect(query(SEARCH, `{ q = "probe" }`, { setup }).out.projects).toEqual({});
     const r = query(BACKFILL_STATE, `{ dryRun = false }`, { ctx: HP_CTX, setup });
-    expect(r.out.written).toBe(2);
+    expect(r.out).toEqual({ dryRun: false, sidecars: 3, written: 2, truncated: false });
     expect(stateWrites(r.calls).map((c) => [c.rkey, c.body.type, c.body.pluginType])).toEqual(
       expect.arrayContaining([
         [`${DID}:probe`, "plugin", "interpreter"],
         [`${DID}:old`, "plugin", "library"],
       ]),
     );
-    const after = setup + `
+    expect(marks(r.calls)).toEqual(["projectStateStamped"]);
+    const after = setup + MARKED + `
 local r = __indexed["${PROJECT_STATE_URI}"].record
 r.type, r.pluginType = "plugin", "interpreter"
 local o = __indexed["${at(HP, "at.happyproto.registry.projectState", `${DID}:old`)}"].record
 o.type, o.pluginType = "plugin", "library"`;
     expect(query(SEARCH, `{ q = "probe" }`, { setup: after }).out.projects.map((p: any) => p.name)).toEqual(["probe"]);
     expect(query(BACKFILL_STATE, `{ dryRun = false }`, { ctx: HP_CTX, setup: after }).out.written).toBe(0);
+  });
+
+  it("a dry run marks nothing", () => {
+    const r = query(BACKFILL_STATE, `{}`, { ctx: HP_CTX, setup: UNSTAMPED });
+    expect(marks(r.calls)).toEqual([]);
+  });
+
+  it("continues a truncated run from its cursor, and only the call that finishes marks the rows stamped", () => {
+    const setup = UNSTAMPED + "\n" + BLOG;
+    let cursor: string | undefined;
+    let sidecars = 0;
+    let written = 0;
+    const marked: boolean[] = [];
+    for (let call = 0; call < 10; call++) {
+      const input = cursor ? `{ dryRun = false, limit = 1, cursor = "${cursor}" }` : `{ dryRun = false, limit = 1 }`;
+      const r = query(BACKFILL_STATE, input, { ctx: HP_CTX, setup });
+      expect(r.out.error).toBeUndefined();
+      sidecars += r.out.sidecars;
+      written += r.out.written;
+      marked.push(marks(r.calls).length > 0);
+      cursor = r.out.cursor;
+      if (!r.out.truncated) break;
+      expect(cursor).toBeString();
+    }
+    expect(sidecars).toBe(3);
+    expect(written).toBe(2);
+    expect(marked.at(-1)).toBe(true);
+    expect(marked.slice(0, -1)).not.toContain(true);
+    expect(marked.length).toBeGreaterThan(1);
+  });
+
+  it("refuses a dry run's cursor in a writing run", () => {
+    const dry = query(BACKFILL_STATE, `{ limit = 1 }`, { ctx: HP_CTX, setup: UNSTAMPED });
+    expect(dry.out.truncated).toBe(true);
+    const r = query(BACKFILL_STATE, `{ dryRun = false, cursor = "${dry.out.cursor}" }`, { ctx: HP_CTX, setup: UNSTAMPED });
+    expect(r.out.error).toBe("InvalidRequest");
+    expect(stateWrites(r.calls)).toEqual([]);
+    expect(marks(r.calls)).toEqual([]);
   });
 });

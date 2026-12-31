@@ -611,6 +611,12 @@ describe("registry.fetch-publication", () => {
     expect(r.state.sidecarDeleted).toBe(true);
   });
 
+  it("puts back the project's type stamp", () => {
+    const r = fetchPublication(`__indexed["${at(DID, "software.release.project", "probe")}"] = { record = { name = "probe" } }`);
+    expect(r.state.type).toBe("plugin");
+    expect(r.state.publication.cid).toBe("bafypub");
+  });
+
   it("omits an icon whose bytes hash to another CID", () => {
     const r = fetchPublication(serve(CIDS.icon, `{ status = 200, body = "not an icon" }`));
     expect(r.ok).toBe(true);

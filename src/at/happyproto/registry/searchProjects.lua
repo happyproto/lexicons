@@ -9,19 +9,21 @@
 -- answer is capped at `limit`, with no cursor, since it merges two queries.
 -- Without it every software.release.project row is paged, newest first.
 --
--- Both paths read only rows a stranger cannot make on their own. With `q`,
--- the rows are the registry's own state rows, whose `type` the indexers
--- write only once both a live sidecar and its project are stored. Without
--- it, projects are stored only while a live sidecar exists. Paging sidecars
--- instead would let an account that writes nothing but sidecars fill every
--- page every instance walks. The index's ranked substring search can be
--- scoped to neither, so it is not used.
+-- Both paths read only rows a stranger cannot make on their own: the
+-- registry's own state rows, whose `type` the indexers write only once both
+-- a live sidecar and its project are stored, and project rows, stored only
+-- while a live sidecar exists. Paging sidecars instead would let an account
+-- that writes nothing but sidecars fill every page every instance walks.
+-- The index's ranked substring search can be scoped to neither, so it is
+-- not used.
 --
--- With `q`, `type`, `pluginType`, and `kind` are filters in the query, so
--- only `retired` is applied after the read. A project row carries none of
--- them, so without `q` all four are applied to the page after it is read: a
--- filtered page can hold fewer than `limit` projects and still carry a
--- cursor.
+-- With `q`, once backfillProjectState has stamped every state row, `type`,
+-- `pluginType`, and `kind` are filters in the query, so only `retired` is
+-- applied after the read. Until then, each match reads state rows or
+-- project rows unfiltered, a bounded number of pages, until it has `limit`
+-- projects that pass the filters. A project row carries none of them, so
+-- without `q` all four are applied to the page after it is read: a filtered
+-- page can hold fewer than `limit` projects and still carry a cursor.
 
 local db = require("happyview.db")
 
@@ -87,6 +89,67 @@ local function matches(our_did, q, limit, filters, view_of)
   return found
 end
 
+--- The most pages each match reads while looking for `limit` projects the
+--- caller wants, so a `q` that matches many projects of another type or
+--- kind still costs a bounded number of reads.
+local MAX_MATCH_PAGES = 5
+
+--- What `matches` answers, for a registry whose state rows are not all
+--- stamped with their type yet: nothing is filtered in the query, so each
+--- match keeps reading pages until it has `limit` projects `view_of` wants,
+--- and projects it filters out never take the place of ones it would
+--- answer.
+local function scanned_matches(our_did, q, limit, view_of)
+  local found, seen = {}, {}
+  local function add(did, name)
+    local key = tostring(did) .. ":" .. tostring(name)
+    if not is_did(did) or not is_project_name(name) or seen[key] then return false end
+    seen[key] = true
+    local view = view_of(did, name)
+    if not view then return false end
+    found[#found + 1] = view
+    return true
+  end
+  local body = like_body(q)
+  local read = q:find("[%%_\\]") and WIDE or limit
+
+  local function scan(start, pick)
+    local taken, cursor = 0, nil
+    for _ = 1, MAX_MATCH_PAGES do
+      local query = start():limit(read)
+      if cursor then query = query:cursor(cursor) end
+      local page = query:run() or {}
+      local rows = page.records or {}
+      for _, e in ipairs(rows) do
+        if taken >= limit then return end
+        local did, name = pick(e)
+        if did and add(did, name) then taken = taken + 1 end
+      end
+      cursor = page.cursor
+      if taken >= limit or not cursor or #rows == 0 then return end
+    end
+  end
+
+  scan(function()
+    return db.records(PROJECT_STATE):did(our_did):where("publication.name", "ilike", "%" .. body .. "%")
+  end, function(e)
+    local r = e.record
+    if type(r) == "table" and type(r.publication) == "table" and contains(r.publication.name, q) then
+      return r.did, r.name
+    end
+  end)
+  -- A project's name is its record key, and the indexer stores only a
+  -- record whose `name` is its key.
+  scan(function()
+    return db.records(PROJECT):where("name", "ilike", "%" .. body .. "%")
+  end, function(e)
+    if type(e.record) == "table" and e.record.name == e.rkey and contains(e.rkey, q) then
+      return e.did, e.rkey
+    end
+  end)
+  return found
+end
+
 function handle(input, ctx)
   local our_did = happyproto_did(ctx)
   if not our_did then return failure("NotConfigured", "the registry has no identity configured") end
@@ -126,7 +189,10 @@ function handle(input, ctx)
   local projects, next_cursor = {}, nil
   if type(q) == "string" and q ~= "" then
     local filters = { type = project_type, pluginType = plugin_type, kind = template_kind }
-    for _, view in ipairs(matches(our_did, q, limit, filters, view_of)) do
+    local found = release.state_stamped(our_did)
+      and matches(our_did, q, limit, filters, view_of)
+      or scanned_matches(our_did, q, limit, view_of)
+    for _, view in ipairs(found) do
       if #projects < limit then projects[#projects + 1] = view end
     end
   else

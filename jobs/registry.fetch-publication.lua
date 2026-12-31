@@ -116,5 +116,8 @@ function handle(input, ctx)
   state.publication = publication
   state.fetchedAt = now_iso()
   save_project_state(our_did, did, name, state)
+  -- Every sidecar write queues this job, so it also puts back a type stamp
+  -- a lost write left off the row.
+  release.stamp_state(our_did, did, name)
   return { publication = publication }
 end

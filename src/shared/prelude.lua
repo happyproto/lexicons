@@ -2822,6 +2822,24 @@ function release.stamp_state(our_did, did, name, known)
   return true
 end
 
+--- Where the registry keeps facts about its own index, written locally
+--- under HAPPYPROTO_DID like the state rows, and never registered.
+release.REGISTRY_META = "at.happyproto.registry.meta"
+release.STATE_STAMPED_KEY = "projectStateStamped"
+
+--- Whether a complete backfillProjectState run has written every state
+--- row's `type`, `pluginType`, and `kind`, so a search may filter on them.
+function release.state_stamped(our_did)
+  local db = require("happyview.db")
+  return db.get(uri_of(our_did, release.REGISTRY_META, release.STATE_STAMPED_KEY)) ~= nil
+end
+
+function release.mark_state_stamped(our_did)
+  local record = require("happyview.record")
+  record.save_local(release.REGISTRY_META, release.STATE_STAMPED_KEY,
+    { stampedAt = os.date("!%Y-%m-%dT%H:%M:%SZ") }, our_did)
+end
+
 --- The artifact type a manifest of a project of this kind carries.
 function release.artifact_type(kind)
   return kind == "template" and release.TEMPLATE_TYPE or ARTIFACT_TYPE
