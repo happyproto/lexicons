@@ -51,7 +51,7 @@ describe("parsePrelude", () => {
       "json", "failure", "validate", "access", "authority", "signup", "gate", "urlencode", "clickhouse",
       "provisioner",
       "members", "billing", "groups",
-      "preferences", "instance", "deployments", "jobs", "domains", "scaler", "keys", "usage", "records", "metrics", "release",
+      "preferences", "instance", "deployments", "jobs", "domains", "scaler", "keys", "staffops", "usage", "records", "metrics", "release",
       "registry",
     ]);
   });

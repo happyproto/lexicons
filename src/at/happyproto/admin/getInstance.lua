@@ -6,7 +6,7 @@
 -- the provisioner's /v1/admin/tenants/:key, which audit-logs every read.
 -- Staff only.
 
--- @prelude gate, validate, provisioner, urlencode, records, scaler, json
+-- @prelude gate, validate, provisioner, urlencode, records, scaler, json, instance
 
 local function flag(v)
   if type(v) == "boolean" then return v end
@@ -95,6 +95,7 @@ local function billing(b)
     pendingPlan = pending,
     hold = hold,
     unsubscribedAt = text_or_nil(b.unsubscribed_at),
+    unsubscribedReason = text_or_nil(b.unsubscribed_reason),
     discounted = b.discounted == true,
   }
 end
@@ -173,6 +174,7 @@ function handle(input, ctx)
       platformHostname = text_or_nil(t.platform_hostname),
       version = text_or_nil(t.happyview_version),
       versionLabel = text_or_nil(t.version_label),
+      availableVersion = public_available_version(t.available_version),
       desiredState = text_or_nil(t.desired_state),
       observedState = text_or_nil(t.observed_state),
       routed = t.routed == true,
@@ -201,6 +203,7 @@ function handle(input, ctx)
         emailConfirmed = flag(payer.email_confirmed),
         billingModel = text_or_nil(payer.billing_model),
         suspended = payer.suspended == true,
+        billingHoldReason = text_or_nil(payer.billing_hold_reason),
       },
       usage = usage(t.usage),
       records = recs,

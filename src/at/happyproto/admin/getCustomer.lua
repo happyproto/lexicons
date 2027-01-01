@@ -74,6 +74,8 @@ local function project(p)
     slug = p.slug,
     ownerDid = text_or_nil(p.owner_did),
     org = text_or_nil(p.org),
+    orgName = text_or_nil(p.org_name),
+    orgHandle = text_or_nil(p.org_handle),
     memberOnly = p.member_only == true,
     observedState = text_or_nil(p.observed_state),
     plan = text_or_nil(p.plan),

@@ -329,6 +329,14 @@
           "format": "did",
           "description": "The org that owns it. Absent for their own."
         },
+        "orgName": {
+          "type": "string",
+          "description": "The org's display name, for an org project."
+        },
+        "orgHandle": {
+          "type": "string",
+          "description": "The org's handle, for an org project."
+        },
         "memberOnly": {
           "type": "boolean",
           "description": "An org project they're a member of, not an admin."

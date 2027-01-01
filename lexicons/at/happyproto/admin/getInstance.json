@@ -143,6 +143,11 @@
           "type": "string",
           "description": "The HappyView version the build carries, when known, e.g. 3.0.0-alpha.41."
         },
+        "availableVersion": {
+          "type": "ref",
+          "ref": "at.happyproto.admin.listInstances#availableVersion",
+          "description": "The release an upgrade would move it to, as its owner sees it. Absent when none is on offer."
+        },
         "desiredState": {
           "type": "string"
         },
@@ -269,6 +274,10 @@
             },
             "suspended": {
               "type": "boolean"
+            },
+            "billingHoldReason": {
+              "type": "string",
+              "description": "The payer account's own billing hold, which stops an owner starting any of its projects."
             }
           }
         },
@@ -586,6 +595,10 @@
         "unsubscribedAt": {
           "type": "string",
           "format": "datetime"
+        },
+        "unsubscribedReason": {
+          "type": "string",
+          "description": "Why an unsubscribed project with no subscription of its own can't be started by its owner."
         },
         "discounted": {
           "type": "boolean"

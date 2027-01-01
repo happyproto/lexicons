@@ -251,7 +251,8 @@
             "start",
             "destroy",
             "rotate_key",
-            "retire_key"
+            "retire_key",
+            "move"
           ]
         },
         "status": {

@@ -158,3 +158,41 @@ describe("staff dashboard reads", () => {
     expect(await ok(admin("listCollections"), "staff")).toEqual({ collections: [] });
   });
 });
+
+describe("staff actions on a project", () => {
+  const KEY = "d0000000-0000-4000-8000-000000000001";
+  const HOST = "e0000000-0000-4000-8000-000000000001";
+  const calls: [string, unknown][] = [
+    ["stopInstance", { id: ID, idempotencyKey: KEY }],
+    ["startInstance", { id: ID, idempotencyKey: KEY }],
+    ["retryInstance", { id: ID, idempotencyKey: KEY }],
+    ["upgradeInstance", { id: ID, version: "3.0.0", idempotencyKey: KEY }],
+    ["moveInstance", { id: ID, hostId: HOST, idempotencyKey: KEY }],
+  ];
+  for (const [name, input] of calls) {
+    test(`${name} is Forbidden to a customer and an outsider, and sends nothing`, async () => {
+      await fails(admin(name), "customer", "Forbidden", { input });
+      await fails(admin(name), "outsider", "Forbidden", { input });
+      expect(await provisioner.requests()).toEqual([]);
+    });
+  }
+
+  test("getOperation is Forbidden to a customer and an outsider, and sends nothing", async () => {
+    await fails(admin("getOperation"), "customer", "Forbidden", { params: { id: KEY } });
+    await fails(admin("getOperation"), "outsider", "Forbidden", { params: { id: KEY } });
+    expect(await provisioner.requests()).toEqual([]);
+  });
+
+  test("stopInstance posts to the tenant's stop route as the staff member", async () => {
+    await provisioner.script("POST", `/v1/tenants/${ID}/stop`, 202, {
+      operation: { id: KEY, tenant_id: ID, kind: "stop", status: "pending", steps: [] },
+    });
+    const { operation } = await ok(admin("stopInstance"), "staff", { input: { id: ID, idempotencyKey: KEY } });
+    expect(operation).toEqual({ id: KEY, kind: "stop", status: "pending" });
+    const [sent] = await provisioner.requests();
+    expect(sent.method).toBe("POST");
+    expect(sent.path).toBe(`/v1/tenants/${ID}/stop`);
+    expect(sent.headers["x-actor-did"]).toBe(s.accounts.staff.did);
+    expect(sent.headers["idempotency-key"]).toBe(KEY);
+  });
+});
